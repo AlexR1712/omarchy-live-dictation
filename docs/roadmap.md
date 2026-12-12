@@ -1,0 +1,31 @@
+# Implementation roadmap
+
+## 1. Pin upstream and inspect the target
+
+Record tinyasr, tinylid, Telegram, and Omarchy revisions. Verify APIs, model formats, licenses, and the language-routing behavior. Inspect a connected Omarchy system before committing to shell integration. Select configuration paths, shortcut, first-run language, and final-text delivery policy.
+
+Exit: reproducible dependency manifest and confirmed target contracts.
+
+## 2. Build the headless recognition prototype
+
+Load the ASR, VAD, and LID models. Feed real Spanish and English audio as paced chunks. Implement automatic language routing, capture replay, hypothesis replacement, finalization, and cancellation. Measure latency and memory on the development host.
+
+Exit: real model inference with expected language decisions and intelligible final transcripts; publish precise test conditions.
+
+## 3. Implement the service and control interface
+
+Add the session lifecycle, bounded audio buffering, private IPC, snapshots, configuration, and guarded completion delivery. Exercise failures and stale result handling.
+
+Exit: deterministic control and event behavior plus file-fed end-to-end inference.
+
+## 4. Integrate with Omarchy
+
+On the target desktop, add PipeWire microphone capture, shortcut bindings, and the live overlay. Verify focus preservation, monitor selection, final delivery, and cancellation using real interactions. Match the installed Omarchy version rather than assuming a specific shell API.
+
+Exit: a complete microphone → detected language → live overlay → finalized text flow on Omarchy.
+
+## 5. Package and document
+
+Provide installation, model setup, upgrade, troubleshooting, and uninstall instructions. Keep existing user settings recoverable and avoid silently replacing an existing dictation backend. Record target-system validation results and unresolved limitations.
+
+Exit: reproducible installation and removal plus an explicitly scoped first release. Repository publication remains a separate owner decision.
