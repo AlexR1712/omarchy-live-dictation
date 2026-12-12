@@ -22,6 +22,8 @@ Exit: deterministic control and event behavior plus file-fed end-to-end inferenc
 
 On the target desktop, add PipeWire microphone capture, shortcut bindings, and the live overlay. Verify focus preservation, monitor selection, final delivery, and cancellation using real interactions. Match the installed Omarchy version rather than assuming a specific shell API.
 
+Implement the [Telegram-inspired visual specification](visual-design.md), including real audio-level feedback, coordinated entrance/exit motion, provisional text replacement, and blur/reduced-motion fallbacks. Validate frame pacing and focus on the target desktop.
+
 Exit: a complete microphone → detected language → live overlay → finalized text flow on Omarchy.
 
 ## 5. Package and document

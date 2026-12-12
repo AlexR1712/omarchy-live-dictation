@@ -19,6 +19,7 @@ The initial language pack is `en-es-it-pt`, with Spanish as the primary evaluati
 
 - [Product requirements](docs/requirements.md)
 - [Architecture and language detection](docs/architecture.md)
+- [Telegram-inspired overlay visual specification](docs/visual-design.md)
 - [Implementation roadmap](docs/roadmap.md)
 - [Validation strategy](docs/validation.md)
 - [Upstream research and licensing considerations](docs/research.md)

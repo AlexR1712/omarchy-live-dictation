@@ -23,6 +23,10 @@ flowchart LR
     Events --> Final[Final text delivery]
 ```
 
+## Overlay rendering and audio feedback
+
+Follow the [visual specification](visual-design.md) for Telegram-inspired organic waves, frosted surfaces, transcript transitions, and reduced-effects behavior. Add a coalesced `audio_level` event independent of recognition updates; its proposed fields and delivery rules are specified there. Capture state, rather than animated wave motion, is authoritative for the recording indicator.
+
 ## Telegram-inspired language routing
 
 The following policy was recorded during the preceding Telegram source investigation. Re-check the actual implementation at a pinned upstream revision before porting it; thresholds are not independently validated product defaults.
