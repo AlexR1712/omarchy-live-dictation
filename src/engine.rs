@@ -75,12 +75,7 @@ enum Route<'a> {
     Compare(Vec<&'a str>),
 }
 
-fn route<'a>(
-    ranked: &[(&'a str, f32)],
-    samples: usize,
-    confirmed: bool,
-    stop: bool,
-) -> Result<Route<'a>> {
+fn route<'a>(ranked: &[(&'a str, f32)], samples: usize, confirmed: bool, stop: bool) -> Route<'a> {
     let threshold: f32 = match samples / RATE {
         0 => 2.0,
         1 => 0.85,
@@ -95,25 +90,28 @@ fn route<'a>(
     } else {
         threshold
     };
-    let &(lang, probability) = ranked.first().context("No language scores")?;
+    let Some(&(lang, probability)) = ranked.first() else {
+        return Route::Keep;
+    };
     if PACK.contains(&lang) && probability >= threshold {
-        return Ok(Route::Confirm(lang));
+        return Route::Confirm(lang);
     }
     if stop && !confirmed {
-        ensure!(
-            lang != "other" || probability < 0.60,
-            "Language outside the English, Spanish, Italian and Portuguese pack. Try a manual language."
-        );
+        // As in Telegram's live recognizer, "other" is a reason to skip
+        // rerouting. The running decoder can still have a valid transcript.
+        if lang == "other" && probability >= 0.60 {
+            return Route::Keep;
+        }
         let candidates: Vec<_> = ranked
             .iter()
             .filter(|(code, p)| PACK.contains(code) && *p >= 0.10)
             .map(|&(code, _)| code)
             .collect();
         if !candidates.is_empty() {
-            return Ok(Route::Compare(candidates));
+            return Route::Compare(candidates);
         }
     }
-    Ok(Route::Keep)
+    Route::Keep
 }
 
 struct Pause {
@@ -197,7 +195,7 @@ impl<'a> Detector<'a> {
         let probs = self
             .lid
             .restrict(&self.lid.predict(recent, tinylid::Mode::Fast), &PACK);
-        let (lang, confidence) = self.lid.top(&probs, 1)[0];
+        let &(lang, confidence) = self.lid.top(&probs, 1).first()?;
         let threshold = if recent.len() >= 2 * RATE { 0.75 } else { 0.85 };
         // Keep the original split point for a plausible but uncertain switch.
         // Moving it to a later pause would drop the start of the next phrase.
@@ -210,7 +208,7 @@ impl<'a> Detector<'a> {
         (current != lang && PACK.contains(&lang) && confidence >= threshold).then_some((cut, lang))
     }
 
-    fn decide(&mut self, confirmed: bool, stop: bool) -> Result<Route<'a>> {
+    fn decide(&mut self, confirmed: bool, stop: bool) -> Route<'a> {
         let len = self.speech.len();
         let step = STEPS.iter().any(|&n| self.evaluated < n && n <= len);
         let pause = !confirmed
@@ -223,7 +221,7 @@ impl<'a> Detector<'a> {
             step || pause
         };
         if !due {
-            return Ok(Route::Keep);
+            return Route::Keep;
         }
         self.evaluated = len;
         let lid = self.lid;
@@ -342,7 +340,7 @@ impl<'a> Engine<'a> {
         )
     }
 
-    fn recognize(&mut self, chunk: &[f32], stop: bool) -> Result<()> {
+    fn recognize(&mut self, chunk: &[f32], stop: bool) {
         let mut input = chunk;
         let mut boundary = false;
         if let Some(detector) = &mut self.detector {
@@ -383,7 +381,7 @@ impl<'a> Engine<'a> {
                 detector.evaluated = detector.speech.len();
                 vec![lang]
             } else {
-                match detector.decide(self.confirmed, stop || boundary)? {
+                match detector.decide(self.confirmed, stop || boundary) {
                     Route::Keep => vec![],
                     Route::Confirm(lang) => {
                         self.confirmed = true;
@@ -412,7 +410,6 @@ impl<'a> Engine<'a> {
             self.confirmed = false;
             self.detector.as_mut().unwrap().reset();
         }
-        Ok(())
     }
 
     fn update(&self) -> Update {
@@ -446,7 +443,7 @@ impl<'a> Engine<'a> {
         self.samples += pcm.len();
         let before = self.update();
         let chunk: Vec<_> = pcm.iter().map(|&s| s as f32 / 32768.0).collect();
-        self.recognize(&chunk, false)?;
+        self.recognize(&chunk, false);
         let after = self.update();
         Ok((before != after).then_some(after))
     }
@@ -454,7 +451,7 @@ impl<'a> Engine<'a> {
     pub fn finish(&mut self) -> Result<Update> {
         ensure!(!self.finished, "Session already finished");
         self.finished = true;
-        self.recognize(&[], true)?;
+        self.recognize(&[], true);
         Ok(self.update())
     }
 }
@@ -466,11 +463,11 @@ mod tests {
     #[test]
     fn live_thresholds_and_switch_hysteresis() {
         for (seconds, threshold) in [(1, 0.85), (2, 0.75), (5, 0.60), (10, 0.50)] {
-            let vote = |p| route(&[("pt", p)], seconds * RATE, false, false).unwrap();
+            let vote = |p| route(&[("pt", p)], seconds * RATE, false, false);
             assert_eq!(vote(threshold - 0.01), Route::Keep);
             assert_eq!(vote(threshold), Route::Confirm("pt"));
         }
-        let vote = |p| route(&[("it", p)], 5 * RATE, true, false).unwrap();
+        let vote = |p| route(&[("it", p)], 5 * RATE, true, false);
         assert_eq!(vote(0.79), Route::Keep);
         assert_eq!(vote(0.80), Route::Confirm("it"));
     }
@@ -478,16 +475,28 @@ mod tests {
     #[test]
     fn stop_limits_comparison_to_supported_candidates() {
         let ranked = [("other", 0.48), ("es", 0.33), ("en", 0.10), ("pt", 0.09)];
-        assert_eq!(route(&ranked, RATE, false, false).unwrap(), Route::Keep);
+        assert_eq!(route(&ranked, RATE, false, false), Route::Keep);
         assert_eq!(
-            route(&ranked, RATE, false, true).unwrap(),
+            route(&ranked, RATE, false, true),
             Route::Compare(vec!["es", "en"])
         );
         assert_eq!(
-            route(&[("it", 0.6)], RATE / 2, false, true).unwrap(),
+            route(&[("it", 0.6)], RATE / 2, false, true),
             Route::Confirm("it")
         );
-        assert!(route(&[("other", 0.90)], RATE, false, true).is_err());
+    }
+
+    #[test]
+    fn uncertain_language_keeps_the_live_decoder() {
+        for stop in [false, true] {
+            for confirmed in [false, true] {
+                for p in [0.60, 0.85, 1.0] {
+                    let scores = [("other", p), ("es", 1.0 - p)];
+                    assert_eq!(route(&scores, RATE, confirmed, stop), Route::Keep);
+                }
+                assert_eq!(route(&[], RATE, confirmed, stop), Route::Keep);
+            }
+        }
     }
 
     #[test]

@@ -103,6 +103,40 @@ class Service(unittest.TestCase):
         self.assertEqual(self.status()["state"], "idle")
 
     @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
+    def test_uncertain_phrase_does_not_end_dictation(self):
+        # tinylid labels this 800 ms excerpt of the Spanish clip as "other"
+        # even though the streaming recognizer already has words for it.
+        wav = self.root / "mixed.wav"
+        subprocess.run(["ffmpeg", "-loglevel", "error",
+                        "-i", Path(FIXTURES) / "es.wav", "-i", Path(FIXTURES) / "en.wav",
+                        "-filter_complex",
+                        "[0:a]atrim=start=1.6:end=2.4,asetpts=PTS-STARTPTS,apad=pad_dur=1[short];"
+                        "[0:a][short][1:a]concat=n=3:v=0:a=1", wav], check=True)
+        frames = list(map(json.loads, self.cli("transcribe", wav, "--json").splitlines()))
+        self.assertEqual(sum(frame["final"] for frame in frames), 1)
+        final = frames[-1]
+        self.assertTrue(final["final"] and final["confirmed"])
+        self.assertEqual(final["language"], "en")
+        text = final["text"].lower()
+        self.assertEqual(text.count("aristarco"), 1)
+        self.assertEqual(text.count("satellite"), 1)
+        self.assertIn("milenios", text[text.index("aristarco"):text.index("satellite")])
+
+    @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
+    def test_stop_during_uncertain_phrase(self):
+        pcm = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-ss", "1.6", "-t", "0.8",
+                                       "-i", Path(FIXTURES) / "es.wav", "-f", "s16le", "-"])
+        (self.root / "pcm").write_bytes(pcm)
+        self.launch()
+        self.cli("start")
+        self.wait((self.root / "sent").exists)
+        self.cli("stop")
+        result = self.until("completed")
+        self.assertFalse(result["error"] or result["confirmed"])
+        self.assertEqual(result["language"], "auto")
+        self.assertTrue(result["final"] and result["text"].strip())
+
+    @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
     def test_switch_within_one_recording(self):
         for first, second, short in (("es", "en", False), ("en", "es", False), ("es", "en", True)):
             with self.subTest(first=first, short=short):
