@@ -124,8 +124,9 @@ pub async fn serve(default: Language) -> Result<()> {
                 });
             }
             Some((req,reply))=rx.recv()=>{
+                let action=req.action;
                 let result=service.command(req).await.map(|()|Response{
-                    snapshot:service.snapshot.clone(),
+                    snapshot:service.response(action),
                     changes:service.changes.subscribe(),
                     levels:service.levels.subscribe(),
                 });

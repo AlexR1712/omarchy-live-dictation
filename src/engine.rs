@@ -5,7 +5,9 @@ use std::{fs::File, io::Read, path::Path};
 use tinyasr::{Event, Session, Vad, VadState, Word};
 
 const RATE: usize = tinyasr::SAMPLE_RATE as usize;
-pub const MAX_SAMPLES: usize = RATE * 120;
+// Bound recognizer state and replay work independently of session duration.
+const WINDOW: usize = RATE * 30;
+const OVERLAP: usize = RATE * 2;
 const PACK: [&str; 4] = ["en", "es", "it", "pt"];
 const VAD_FRAME: usize = 512;
 const STEPS: [usize; 4] = [RATE, 2 * RATE, 5 * RATE, 10 * RATE];
@@ -124,7 +126,6 @@ struct Detector<'a> {
     lid: &'a tinylid::Model,
     vad_model: &'a Vad,
     vad: VadState,
-    audio: Vec<f32>,
     speech: Vec<f32>,
     processed: usize,
     included: usize,
@@ -133,15 +134,14 @@ struct Detector<'a> {
 }
 
 impl<'a> Detector<'a> {
-    fn feed(&mut self, chunk: &[f32]) {
-        self.audio.extend_from_slice(chunk);
-        while self.processed + VAD_FRAME <= self.audio.len() {
+    fn feed(&mut self, audio: &[f32]) {
+        while self.processed + VAD_FRAME <= audio.len() {
             let start = self.processed;
             self.processed += VAD_FRAME;
             let probability = self
                 .vad_model
-                .chunk(&mut self.vad, &self.audio[start..self.processed]);
-            if probability > 0.5 && self.speech.len() < 30 * RATE {
+                .chunk(&mut self.vad, &audio[start..self.processed]);
+            if probability > 0.5 && self.speech.len() < WINDOW {
                 // A brief breath might precede a switch. Wait for evidence
                 // from the following words before breaking the sentence.
                 if self.pause.is_none()
@@ -157,8 +157,7 @@ impl<'a> Detector<'a> {
                 // Recover the onset missed during VAD warm-up, without duplicating
                 // samples between adjacent speech regions.
                 let first = start.saturating_sub(4 * VAD_FRAME).max(self.included);
-                self.speech
-                    .extend_from_slice(&self.audio[first..self.processed]);
+                self.speech.extend_from_slice(&audio[first..self.processed]);
             }
             if probability > 0.5 {
                 self.included = self.processed;
@@ -167,11 +166,12 @@ impl<'a> Detector<'a> {
     }
 
     fn paused(&self) -> bool {
-        self.speech.len() >= RATE / 4 && self.processed - self.included >= 20 * VAD_FRAME
+        let quiet = self.processed - self.included;
+        (self.speech.len() >= RATE / 4 && quiet >= 20 * VAD_FRAME)
+            || (self.processed >= 20 * RATE && quiet >= 5 * VAD_FRAME)
     }
 
     fn reset(&mut self) {
-        self.audio.clear();
         self.speech.clear();
         self.processed = 0;
         self.included = 0;
@@ -234,6 +234,9 @@ impl<'a> Detector<'a> {
 struct Transcript {
     text: String,
     committed: usize,
+    // Byte and sample offsets at the first word of the replay tail.
+    split: Option<(usize, usize)>,
+    last_end: usize,
 }
 
 impl Transcript {
@@ -246,6 +249,31 @@ impl Transcript {
         }
     }
 
+    fn commit(&mut self, words: Vec<Word>) {
+        self.text.truncate(self.committed);
+        for word in words {
+            let start = (word.start * RATE as f32).round() as usize;
+            if self.split.is_none() && !word.join && (WINDOW - OVERLAP..WINDOW).contains(&start) {
+                self.split = Some((self.text.len(), start));
+            }
+            self.last_end = (word.end * RATE as f32).round() as usize;
+            self.append([word]);
+        }
+        self.committed = self.text.len();
+    }
+
+    // If speech runs through the window edge, reprocess the last words with
+    // their continuation. Never publish the same words on both sides.
+    fn rollover(&mut self, samples: usize) -> usize {
+        if let Some((bytes, start)) = self.split {
+            self.text.truncate(bytes);
+            return start;
+        }
+        self.last_end
+            .max(samples.saturating_sub(OVERLAP))
+            .min(samples)
+    }
+
     fn apply(&mut self, events: Vec<Event>) {
         for event in events {
             match event {
@@ -254,15 +282,10 @@ impl Transcript {
                     self.append(open.into_iter().chain(tail));
                 }
                 Event::Replace(words) => {
-                    self.text.clear();
-                    self.append(words);
-                    self.committed = self.text.len();
+                    *self = Self::default();
+                    self.commit(words);
                 }
-                Event::Commit(words) => {
-                    self.text.truncate(self.committed);
-                    self.append(words);
-                    self.committed = self.text.len();
-                }
+                Event::Commit(words) => self.commit(words),
                 Event::Language(_) | Event::Eou { .. } => {}
             }
         }
@@ -271,9 +294,39 @@ impl Transcript {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
+    // Newly frozen text is sent once. Only the current phrase can be revised.
+    pub frozen: String,
     pub text: String,
     pub language: String,
     pub confirmed: bool,
+}
+
+fn join(text: &mut String, phrase: &str) {
+    if !phrase.is_empty() {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(phrase);
+    }
+}
+
+#[derive(Default)]
+pub struct Document {
+    text: String,
+    stable: usize,
+}
+
+impl Document {
+    pub fn apply(&mut self, update: &Update) {
+        self.text.truncate(self.stable);
+        join(&mut self.text, &update.frozen);
+        self.stable = self.text.len();
+        join(&mut self.text, &update.text);
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
 }
 
 pub struct Engine<'a> {
@@ -282,8 +335,9 @@ pub struct Engine<'a> {
     detector: Option<Detector<'a>>,
     confirmed: bool,
     transcript: Transcript,
-    previous: Option<Update>,
-    samples: usize,
+    previous: Option<(String, bool)>,
+    frozen: String,
+    audio: Vec<f32>,
     finished: bool,
 }
 
@@ -300,7 +354,6 @@ impl<'a> Engine<'a> {
                 lid,
                 vad_model,
                 vad: VadState::new(),
-                audio: vec![],
                 speech: vec![],
                 processed: 0,
                 included: 0,
@@ -321,7 +374,8 @@ impl<'a> Engine<'a> {
             detector,
             confirmed: !auto,
             transcript: Transcript::default(),
-            samples: 0,
+            frozen: String::new(),
+            audio: vec![],
             finished: false,
         })
     }
@@ -341,10 +395,11 @@ impl<'a> Engine<'a> {
     }
 
     fn recognize(&mut self, chunk: &[f32], stop: bool) {
+        self.audio.extend_from_slice(chunk);
         let mut input = chunk;
         let mut boundary = false;
         if let Some(detector) = &mut self.detector {
-            detector.feed(chunk);
+            detector.feed(&self.audio);
             boundary = detector.paused();
             let was_confirmed = self.confirmed;
             let current = self.session.lang();
@@ -356,28 +411,19 @@ impl<'a> Engine<'a> {
                 let mut prefix = Transcript::default();
                 let words = tinyasr::Transcription::new(
                     self.models,
-                    &detector.audio[..cut],
+                    &self.audio[..cut],
                     &[current],
                     tinyasr::DEFAULT_BEAM,
                 );
                 prefix.append(words.flatten());
                 if !prefix.text.is_empty() {
-                    let previous = self.previous.get_or_insert_with(|| Update {
-                        text: String::new(),
-                        language: current.to_owned(),
-                        confirmed: true,
-                    });
-                    if !previous.text.is_empty() {
-                        previous.text.push(' ');
-                    }
-                    previous.text.push_str(&prefix.text);
-                    previous.language = current.to_owned();
-                    previous.confirmed = true;
+                    join(&mut self.frozen, &prefix.text);
+                    self.previous = Some((current.to_owned(), true));
                 }
-                let suffix = detector.audio.split_off(cut);
+                self.audio.drain(..cut);
                 detector.reset();
                 detector.vad = VadState::new();
-                detector.feed(&suffix);
+                detector.feed(&self.audio);
                 detector.evaluated = detector.speech.len();
                 vec![lang]
             } else {
@@ -393,59 +439,80 @@ impl<'a> Engine<'a> {
             if !langs.is_empty() && (!was_confirmed || langs != [self.session.lang()]) {
                 self.session = Session::new(self.models, &langs, Default::default());
                 self.transcript = Transcript::default();
-                input = &detector.audio;
+                input = &self.audio;
             }
         }
         self.transcript.apply(self.session.push(input));
-        if stop || boundary {
+        let rollover = self.audio.len() >= WINDOW && !boundary;
+        if stop || boundary || rollover {
             self.transcript.apply(self.session.finish());
             self.transcript.text.truncate(self.transcript.committed);
         }
-        if boundary && !stop {
-            // Freeze the preceding text. Later language changes may only replay
-            // samples from the new phrase, even after a long pause.
-            self.previous = Some(self.update());
-            self.session = Self::multilingual(self.models, self.session.lang());
+        if !stop && (boundary || rollover) {
+            let cut = if rollover {
+                self.transcript.rollover(self.audio.len())
+            } else {
+                self.audio.len()
+            };
+            if !self.transcript.text.is_empty() {
+                join(&mut self.frozen, &self.transcript.text);
+                self.previous = Some(self.language());
+            }
+            self.audio.drain(..cut);
             self.transcript = Transcript::default();
-            self.confirmed = false;
-            self.detector.as_mut().unwrap().reset();
+            if let Some(detector) = &mut self.detector {
+                detector.reset();
+                if rollover {
+                    detector.vad = VadState::new();
+                    detector.feed(&self.audio);
+                }
+                self.session = Self::multilingual(self.models, self.session.lang());
+                self.confirmed = false;
+            } else {
+                self.session =
+                    Session::new(self.models, &[self.session.lang()], Default::default());
+            }
+            if !self.audio.is_empty() {
+                self.transcript.apply(self.session.push(&self.audio));
+            }
         }
     }
 
-    fn update(&self) -> Update {
-        let mut text = self.transcript.text.clone();
-        if let Some(previous) = &self.previous {
-            if text.is_empty() && !self.confirmed {
-                return previous.clone();
-            }
-            if !previous.text.is_empty() {
-                text = format!("{} {}", previous.text, text).trim_end().to_owned();
-            }
+    fn language(&self) -> (String, bool) {
+        if !self.confirmed
+            && self.transcript.text.is_empty()
+            && let Some(previous) = &self.previous
+        {
+            return previous.clone();
         }
+        let language = if self.confirmed {
+            self.session.lang()
+        } else {
+            "auto"
+        };
+        (language.to_owned(), self.confirmed)
+    }
+
+    fn update(&mut self) -> Update {
+        let (language, confirmed) = self.language();
         Update {
-            text,
-            language: if self.confirmed {
-                self.session.lang()
-            } else {
-                "auto"
-            }
-            .to_owned(),
-            confirmed: self.confirmed,
+            frozen: std::mem::take(&mut self.frozen),
+            text: self.transcript.text.clone(),
+            language,
+            confirmed,
         }
     }
 
     pub fn push(&mut self, pcm: &[i16]) -> Result<Option<Update>> {
         ensure!(!self.finished, "Session already finished");
-        ensure!(
-            pcm.len() <= MAX_SAMPLES - self.samples,
-            "Dictation exceeds two minutes"
-        );
-        self.samples += pcm.len();
-        let before = self.update();
+        let before = self.transcript.text.clone();
+        let language = self.language();
         let chunk: Vec<_> = pcm.iter().map(|&s| s as f32 / 32768.0).collect();
         self.recognize(&chunk, false);
-        let after = self.update();
-        Ok((before != after).then_some(after))
+        let changed = !self.frozen.is_empty()
+            || self.transcript.text != before
+            || self.language() != language;
+        Ok(changed.then(|| self.update()))
     }
 
     pub fn finish(&mut self) -> Result<Update> {

@@ -1,4 +1,8 @@
-use crate::{audio::Event, engine::Update, *};
+use crate::{
+    audio::Event,
+    engine::{Document, Update},
+    *,
+};
 use std::{fs, time::Duration};
 use tokio::{
     sync::{broadcast, mpsc, oneshot, watch},
@@ -40,8 +44,17 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    fn update(&mut self, u: Update) {
-        self.text = u.text;
+    fn update(&mut self, u: Update, document: &mut Document) {
+        document.apply(&u);
+        // Meter frames and the watcher backlog must stay small, even after hours.
+        const PREVIEW_BYTES: usize = 4096;
+        let text = document.text();
+        self.text = if text.len() <= PREVIEW_BYTES {
+            text.to_owned()
+        } else {
+            let start = text.ceil_char_boundary(text.len() - PREVIEW_BYTES);
+            format!("… {}", &text[start..])
+        };
         self.language = u.language;
         self.confirmed = u.confirmed;
     }
@@ -64,7 +77,8 @@ pub struct Service {
     last: String,
     target: Option<delivery::Window>,
     job: Option<Recording>,
-    pub snapshot: Snapshot,
+    document: Document,
+    snapshot: Snapshot,
     pub changes: broadcast::Sender<Snapshot>,
     pub levels: watch::Sender<Snapshot>,
     deadline: Option<Instant>,
@@ -97,9 +111,18 @@ impl Service {
             job: None,
             changes: broadcast::channel(64).0,
             levels: watch::channel(snapshot.clone()).0,
+            document: Document::default(),
             snapshot,
             deadline: None,
         }
+    }
+
+    pub fn response(&self, action: Action) -> Snapshot {
+        let mut snapshot = self.snapshot.clone();
+        if action == Action::Status {
+            snapshot.text = self.document.text().to_owned();
+        }
+        snapshot
     }
 
     fn publish(&mut self, event: &'static str) {
@@ -115,6 +138,7 @@ impl Service {
     fn reset(&mut self, state: State) {
         self.job = None;
         self.target = None;
+        self.document = Document::default();
         self.deadline = None;
         self.snapshot = Snapshot {
             state,
@@ -128,6 +152,13 @@ impl Service {
     }
 
     fn fail(&mut self, message: String) {
+        // A broken input after a long recording must not erase earlier speech
+        // or automatically deliver a partial result.
+        if !self.document.text().trim().is_empty() {
+            self.snapshot.auto_paste = false;
+            self.snapshot.error = format!("{message} Review the recovered text.");
+            return self.review();
+        }
         self.reset(State::Error);
         self.snapshot.error = message;
         self.publish("error");
@@ -162,7 +193,7 @@ impl Service {
             stop: Some(stop),
             updates,
         });
-        self.deadline = Some(Instant::now() + Duration::from_secs(125));
+        self.deadline = Some(Instant::now() + Duration::from_secs(30));
     }
 
     fn review(&mut self) {
@@ -182,7 +213,7 @@ impl Service {
         // Keep delivery inside the cancellable job. A new socket connection
         // must never restart delivery or discard a clipboard error.
         let (tx, updates) = mpsc::channel(1);
-        let text = self.snapshot.text.clone();
+        let text = self.document.text().to_owned();
         let handle = tokio::spawn(async move {
             let result = timeout(
                 Duration::from_secs(3),
@@ -239,13 +270,13 @@ impl Service {
             }
             Copy | Paste => {
                 ensure!(
-                    self.snapshot.state == Completed && !self.snapshot.text.is_empty(),
+                    self.snapshot.state == Completed && !self.document.text().is_empty(),
                     "No completed transcript"
                 );
                 let result = timeout(
                     Duration::from_secs(3),
                     delivery::deliver(
-                        &self.snapshot.text,
+                        self.document.text(),
                         request.action == Paste,
                         self.target.as_ref(),
                     ),
@@ -268,17 +299,19 @@ impl Service {
     // results, even if the worker is still finishing its last inference call.
     pub async fn next(&mut self) {
         use State::*;
-        let Some(deadline) = self.deadline else {
-            return std::future::pending().await;
-        };
-        if self.job.is_none() {
+        let Some(job) = self.job.as_mut() else {
+            let Some(deadline) = self.deadline else {
+                return std::future::pending().await;
+            };
             tokio::time::sleep_until(deadline).await;
             self.reset(Idle);
             self.publish("state");
             return;
-        }
-        let event =
-            tokio::time::timeout_at(deadline, self.job.as_mut().unwrap().updates.recv()).await;
+        };
+        let event = match self.deadline {
+            Some(deadline) => tokio::time::timeout_at(deadline, job.updates.recv()).await,
+            None => Ok(job.updates.recv().await),
+        };
         match event {
             Err(_) => self.fail("Dictation timed out".into()),
             Ok(None) => self.fail("Recognition worker disconnected".into()),
@@ -290,12 +323,9 @@ impl Service {
                 self.snapshot.error = error.to_string();
                 self.review();
             }
-            Ok(Some(Event::Limit)) => {
-                self.snapshot.auto_paste = false;
-                self.job.as_mut().unwrap().stop.take();
-                self.finalizing();
-            }
             Ok(Some(Event::Listening)) if self.snapshot.state == Starting => {
+                // Only startup is timed. Capture has its own no-data watchdog.
+                self.deadline = None;
                 self.snapshot.state = Listening;
                 self.publish("state");
             }
@@ -305,26 +335,83 @@ impl Service {
                 self.publish("audio_level");
             }
             Ok(Some(Event::Partial(u))) => {
-                self.snapshot.update(u);
+                self.snapshot.update(u, &mut self.document);
                 self.publish("transcript");
             }
             Ok(Some(Event::Finished(Err(e)))) => self.fail(e.to_string()),
             Ok(Some(Event::Finished(Ok(u)))) => {
-                if u.text.trim().is_empty() {
+                self.snapshot.update(u, &mut self.document);
+                if self.document.text().trim().is_empty() {
                     return self.fail("No speech detected".into());
                 }
-                if self.auto && u.confirmed {
-                    self.last = u.language.clone();
+                if self.auto && self.snapshot.confirmed {
+                    self.last = self.snapshot.language.clone();
                     if let Ok(path) = language_path()
                         && let Some(dir) = path.parent()
                     {
                         let _ = fs::create_dir_all(dir).and_then(|_| fs::write(path, &self.last));
                     }
                 }
-                self.snapshot.update(u);
                 self.paste_or_review();
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_transcript_survives_revisions_and_capture_failure() {
+        let mut service = Service::new(Language::Auto);
+        service.snapshot.auto_paste = true;
+        let prefix = "mañana 日本語 ".repeat(10_000);
+        let update = |frozen: &str, text: &str| Update {
+            frozen: frozen.into(),
+            text: text.into(),
+            language: "es".into(),
+            confirmed: true,
+        };
+        for frame in [
+            update("", "provisional"),
+            update(prefix.trim_end(), "un borrador"),
+            update("", "fin"),
+        ] {
+            service.snapshot.update(frame, &mut service.document);
+        }
+        service.fail("Microphone disconnected.".into());
+        let preview = service.response(Action::Watch);
+        assert!(preview.is_final && !preview.auto_paste && !preview.error.is_empty());
+        assert!(preview.text.starts_with("… ") && preview.text.ends_with(" fin"));
+        assert!(preview.text.len() <= 4100);
+        assert_eq!(
+            service.response(Action::Status).text,
+            format!("{prefix}fin")
+        );
+        service.reset(State::Idle);
+        assert!(service.response(Action::Status).text.is_empty());
+    }
+
+    #[tokio::test]
+    async fn listening_clears_the_startup_deadline() {
+        let mut service = Service::new(Language::Auto);
+        let (tx, updates) = mpsc::channel(2);
+        service.snapshot.state = State::Starting;
+        service.deadline = Some(Instant::now() + Duration::from_secs(1));
+        service.job = Some(Recording {
+            updates,
+            stop: None,
+            handle: tokio::spawn(std::future::pending()),
+        });
+        tx.send(Event::Listening).await.unwrap();
+        service.next().await;
+        assert!(service.deadline.is_none());
+        tx.send(Event::Level(0.5, 123)).await.unwrap();
+        service.next().await;
+        assert_eq!(service.snapshot.capture_ms, 123);
+        service.finalizing();
+        assert!(service.deadline.is_some());
     }
 }

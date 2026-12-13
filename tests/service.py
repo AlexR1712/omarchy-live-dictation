@@ -7,6 +7,7 @@ import socket
 import stat
 import subprocess
 import tempfile
+from textwrap import dedent
 import time
 import unittest
 
@@ -67,8 +68,8 @@ class Service(unittest.TestCase):
     def status(self):
         return json.loads(self.cli("status"))
 
-    def wait(self, check):
-        deadline = time.monotonic() + 10
+    def wait(self, check, timeout=10):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             value = check()
             if value:
@@ -78,6 +79,79 @@ class Service(unittest.TestCase):
 
     def until(self, state):
         return self.wait(lambda: s if (s := self.status())["state"] == state else None)
+
+    def long_recording(self):
+        # All English speech comes after the former two-minute cutoff.
+        wav = self.root / "long.wav"
+        subprocess.run(["ffmpeg", "-loglevel", "error",
+                        "-i", Path(FIXTURES) / "es.wav", "-i", Path(FIXTURES) / "en.wav",
+                        "-filter_complex", "[0:a]apad=pad_dur=120[a];[a][1:a]concat=n=2:v=0:a=1",
+                        wav], check=True)
+        return wav
+
+    def assert_long_transcript(self, text):
+        text = text.lower()
+        self.assertEqual(text.count("aristarco"), 1)
+        self.assertEqual(text.count("satellite"), 1)
+        self.assertLess(text.index("aristarco"), text.index("satellite"))
+        self.assertIn("milenios", text)
+        self.assertIn("sistema solar", text)
+        self.assertIn("when you call someone", text)
+
+    @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
+    def test_long_file(self):
+        output = self.cli("transcribe", self.long_recording(), "--json")
+        frames = list(map(json.loads, output.splitlines()))
+        self.assertEqual(sum(frame["final"] for frame in frames), 1)
+        self.assertTrue(frames[-1]["final"])
+        self.assertEqual(frames[-1]["language"], "en")
+        self.assert_long_transcript(frames[-1]["text"])
+
+    @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
+    def test_phrase_crossing_window(self):
+        # In manual mode, the 30 s window ends mid-sentence. Its replayed
+        # tail must join the frozen prefix without repeating or losing words.
+        wav = self.root / "edge.wav"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", Path(FIXTURES) / "en.wav",
+                        "-af", "adelay=26000", wav], check=True)
+        text = self.cli("transcribe", wav, "--language", "en").lower()
+        self.assertIn("when you call someone who is thousands of miles away", text)
+        self.assertEqual(text.count("someone"), 1)
+        self.assertEqual(text.count("satellite"), 1)
+
+    @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
+    def test_long_recording_pastes_only_on_stop(self):
+        self.long_recording()
+        # Feed 400 ms chunks at 4x for speech and 16x for silence to avoid
+        # flooding the bounded live queue. Keep stdout open until stopped.
+        self.stub("pw-record", dedent("""\
+            echo $$ > pid
+            exec python3 - <<'PY'
+            import pathlib, sys, time, wave
+            with wave.open('long.wav') as wav:
+                while pcm := wav.readframes(6400):
+                    sys.stdout.buffer.write(pcm)
+                    sys.stdout.buffer.flush()
+                    time.sleep(.1 if any(pcm) else .025)
+            pathlib.Path('sent').touch()
+            time.sleep(25)
+            PY"""))
+        self.launch()
+        self.cli("start", "--auto-paste")
+        session = self.until("listening")["session"]
+        sent = self.root / "sent"
+        pid = (self.root / "pid").read_text().strip()
+        self.wait(lambda: sent.exists() or not Path(f"/proc/{pid}").exists(), timeout=30)
+        current = self.status()
+        self.assertEqual(current["state"], "listening", current)
+        self.assertTrue(sent.exists())
+        self.assertEqual(current["session"], session)
+        self.assertFalse((self.root / "clipboard").exists())
+        self.assertFalse((self.root / "deliveries").exists())
+        self.cli("stop", "--session", session)
+        self.until("idle")
+        self.assertEqual((self.root / "deliveries").read_text(), "pasted\n")
+        self.assert_long_transcript((self.root / "clipboard").read_text())
 
     def test_private_service_and_failure_recovery(self):
         self.env["LIVE_DICTATION_MODELS"] = str(self.root)

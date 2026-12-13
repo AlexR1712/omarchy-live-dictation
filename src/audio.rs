@@ -1,5 +1,5 @@
 use crate::{
-    engine::{Engine, MAX_SAMPLES, Models, Update},
+    engine::{Document, Engine, Models, Update},
     *,
 };
 use std::{
@@ -20,7 +20,6 @@ static MODELS: Mutex<Option<(Models, bool)>> = Mutex::new(None);
 
 pub enum Event {
     Listening,
-    Limit,
     Level(f32, u64),
     Partial(Update),
     Finished(Result<Update>),
@@ -144,7 +143,7 @@ pub async fn run(
     });
     let mut buf = [0u8; 1280];
     let mut held = 0;
-    let mut total = 0;
+    let mut listening = false;
     let mut last = None;
     loop {
         let n = tokio::select! {
@@ -167,7 +166,7 @@ pub async fn run(
             break;
         }
         let len = n + held;
-        let mut pcm: Vec<i16> = buf[..len]
+        let pcm: Vec<i16> = buf[..len]
             .as_chunks::<2>()
             .0
             .iter()
@@ -181,23 +180,16 @@ pub async fn run(
             continue;
         }
         if !live {
-            // Backpressure is harmless on a file. Never silently truncate one.
-            ensure!(
-                total + pcm.len() <= MAX_SAMPLES,
-                "Audio exceeds two minutes"
-            );
-            total += pcm.len();
             if tx.send(Input::Samples(pcm)).await.is_err() {
                 return worker.await?;
             }
             continue;
         }
 
-        if total == 0 {
+        if !listening {
+            listening = true;
             events.send(Event::Listening).await?;
         }
-        pcm.truncate(MAX_SAMPLES - total);
-        total += pcm.len();
         if last.is_none_or(|t: Instant| t.elapsed() >= Duration::from_millis(34)) {
             let level = meter(&pcm);
             let _ = events.try_send(Event::Level(level, millis()));
@@ -209,12 +201,6 @@ pub async fn run(
                 bail!("Recognition cannot keep up with the microphone")
             }
             Err(_) => return worker.await?,
-        }
-        if total == MAX_SAMPLES {
-            drop(kill);
-            reaper.await??;
-            events.send(Event::Limit).await?;
-            break;
         }
     }
     let _ = tx.send(Input::End).await;
@@ -238,26 +224,28 @@ pub async fn transcribe(path: PathBuf, language: Language, json: bool) -> Result
     let (tx, mut updates) = mpsc::channel(16);
     let start = Instant::now();
     let mut task = tokio::spawn(run(language, String::new(), Some(path), rx, tx));
-    let print = |u: Update, done: bool| {
+    let mut document = Document::default();
+    let mut print = |u: Update, done: bool| -> Result<()> {
+        document.apply(&u);
+        let text = document.text();
+        ensure!(!done || !text.trim().is_empty(), "No speech detected");
         if json {
             println!(
                 "{}",
                 serde_json::json!({"language":u.language,"confirmed":u.confirmed,
-                "final":done,"text":u.text,"elapsed_ms":start.elapsed().as_millis()})
+                "final":done,"text":text,"elapsed_ms":start.elapsed().as_millis()})
             );
         } else if done {
-            println!("{}", u.text);
+            println!("{text}");
         }
+        Ok(())
     };
     loop {
         tokio::select! {
             biased;
-            Some(Event::Partial(u))=updates.recv()=>print(u,false),
+            Some(Event::Partial(u))=updates.recv()=>print(u,false)?,
             result=&mut task=>{
-                let u=result??;
-                ensure!(!u.text.trim().is_empty(),"No speech detected");
-                print(u,true);
-                return Ok(());
+                return print(result??,true);
             }
         }
     }

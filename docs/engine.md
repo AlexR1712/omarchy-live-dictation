@@ -10,7 +10,13 @@ Auto starts each phrase with all four languages enabled. The last confirmed lang
 
 A pause of 640 ms or longer after at least 250 ms of speech finishes the phrase. The engine retains that text, resets detection and starts a fresh decoder for the next phrase. A shorter gap of at least 128 ms after one second of speech is a possible switch. The detector checks the following 1.5 seconds of voiced audio and can retry after two seconds. A confident switch splits at the middle of the original gap. The recognizer refines the earlier part in its original language and replays the later part separately. This heuristic does not guarantee recognition of individual foreign words or seamless switches without a pause.
 
-The engine enforces a two-minute limit, or 1,920,000 samples. Automatic mode keeps up to 7.68 MB of normalized PCM for replay plus approximately 30 seconds of speech for language identification. This excludes model memory, decoder state, allocator overhead and temporary inference buffers. A phrase boundary clears the replay buffer. Short-gap detection uses the first 30 seconds of speech per phrase. Dropping the engine releases all session state.
+## Long recordings
+
+The session has no fixed duration. The recognition worker rotates its decoder and replay buffer independently of the recorder. In Auto, after 20 seconds of buffered audio, a gap of 160 ms is enough for a fresh window. This also releases old silence. In either mode, a window that reaches 30 seconds is finalized internally. A rollover never stops PipeWire, changes the session ID or triggers paste.
+
+When speech crosses that edge, the worker uses the start time of the first independent word in the last two seconds and its UTF-8 byte offset. It freezes the preceding text and replays the remaining audio in the next window. If there is no suitable word, it retains up to two seconds after the last committed word. Timestamps are estimates, so a forced boundary can still affect spelling, punctuation or capitalization.
+
+At 16 kHz, 30 seconds of float samples occupy 1.92 MB. Auto keeps a second buffer for voiced samples. Allow for chunk alignment, vector capacity, recognizer internals, models and temporary inference buffers. The worker sends newly frozen text once per boundary and revises only the active suffix. The controller keeps the complete document in RAM for delivery. Its size grows with the text. Watchers receive a bounded preview as described in the [service protocol](architecture.md).
 
 ## Automatic mode
 
