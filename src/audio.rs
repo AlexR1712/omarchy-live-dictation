@@ -41,6 +41,15 @@ fn meter(pcm: &[i16]) -> f32 {
     ((db + 50.) / 38.).clamp(0., 1.)
 }
 
+fn samples(bytes: &[u8]) -> Vec<i16> {
+    bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&s| i16::from_le_bytes(s))
+        .collect()
+}
+
 pub async fn run(
     language: Language,
     initial: String,
@@ -162,16 +171,23 @@ pub async fn run(
                 !live,
                 "Microphone disconnected. Check PipeWire and the default input."
             );
-            ensure!(reaper.await??.success() && held == 0, "Cannot decode audio");
+            ensure!(
+                reaper.await??.success() && held % 2 == 0,
+                "Cannot decode audio"
+            );
+            if held > 0 {
+                let _ = tx.send(Input::Samples(samples(&buf[..held]))).await;
+            }
             break;
         }
         let len = n + held;
-        let pcm: Vec<i16> = buf[..len]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&s| i16::from_le_bytes(s))
-            .collect();
+        // FFmpeg pipe boundaries vary with scheduling. Feed file inference
+        // consistent 40 ms blocks so phrase boundaries are reproducible.
+        if !live && len < buf.len() {
+            held = len;
+            continue;
+        }
+        let pcm = samples(&buf[..len]);
         held = len % 2;
         if held > 0 {
             buf[0] = buf[len - 1];
