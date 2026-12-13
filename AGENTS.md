@@ -2,6 +2,8 @@
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md) for the build and isolated tests. Run commands from the repository root. On a fresh checkout, run `scripts/sources` before direct Cargo commands. The pinned checkouts in `.deps/` are generated inputs. Change pins in the scripts and keep model hashes and [source notes](docs/models.md) in sync.
 
+Write repository documentation in English. Preserve localized interface strings and multilingual test coverage.
+
 ## Where to work
 
 - `src/main.rs` defines the CLI. `src/ipc.rs` and `src/service.rs` own the private socket and session lifecycle. Keep [the protocol](docs/architecture.md), `plugin/Snapshot.js` and `tests/service.py` aligned.

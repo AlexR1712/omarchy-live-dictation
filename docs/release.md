@@ -23,7 +23,7 @@ git archive --format=tar HEAD | tar -tf -
 - [ ] Run the [isolated tests](../CONTRIBUTING.md) in a clean checkout, including the four speech samples. Confirm CI and review warnings.
 - [ ] On a supported Omarchy session, verify the launcher, both shortcuts, manual review, cancellation, a long recording and focus changes. Use disposable, non-sensitive text.
 - [ ] Test an upgrade and both removal choices in an isolated account. Verify the previous backend is restored and custom model locations remain untouched.
-- [ ] Update [validation](validation.md) with versions, test conditions and known limitations. Check the screenshot, English instructions and [Spanish guide](es.md) against the same build.
+- [ ] Update [validation](validation.md) with versions, test conditions and known limitations. Check the [installation guide](../README.md#install), commands and English screenshot against the same build.
 
 ## Binary or model distribution
 

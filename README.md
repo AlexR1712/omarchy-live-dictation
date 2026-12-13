@@ -2,9 +2,9 @@
 
 Dictate into the app that already has keyboard focus. A small overlay shows the words as you speak. Stop to paste the final text, or review it first. Recognition runs locally on the CPU.
 
-[Guía en español](docs/es.md) · [Install](#install) · [Uninstall](#uninstall) · [Contribute](CONTRIBUTING.md)
+[Install](#install) · [Upgrade](#upgrade) · [Uninstall](#uninstall) · [Contribute](CONTRIBUTING.md)
 
-![Compact Live Dictation overlay with sample Spanish text, a voice meter and automatic language detection](docs/overlay.png)
+![Compact Live Dictation overlay with sample English text, a voice meter and automatic language detection](docs/overlay.png)
 
 **Working preview** tested on Omarchy 4.6.1. The screenshot uses sample text. See [validation and limitations](docs/validation.md) for test conditions.
 
@@ -61,7 +61,7 @@ touch "${XDG_CONFIG_HOME:-$HOME/.config}/live-dictation/review"
 
 ## Privacy and limits
 
-- `Auto · ES` means Spanish was detected for the current phrase. Short words, switches without pauses and continuous speech across a decoder boundary can still produce recognition or punctuation errors.
+- `Auto · EN` means English was detected for the current phrase. Short words, switches without pauses and continuous speech across a decoder boundary can still produce recognition or punctuation errors.
 - Stop or cancel **before locking your screen**. Locking the session or disconnecting the overlay does not stop capture. Silence counts as audio and keeps the session open.
 - Text accumulates in memory until delivery, dismissal, cancellation or replacement by a new session. Review results expire after five minutes. If an input error interrupts speech, the app offers the latest available text for review. Unsaved text cannot survive a service restart.
 - Copy and Paste replace the Wayland clipboard. Clipboard history tools may retain text. The service remembers the last confidently detected language on disk. Read the [privacy notes](SECURITY.md) before sharing diagnostics.
@@ -70,7 +70,7 @@ touch "${XDG_CONFIG_HOME:-$HOME/.config}/live-dictation/review"
 
 | Command | Purpose |
 | --- | --- |
-| `live-dictation start --language es` | Force one session to use `es`, `en`, `it` or `pt`. Omit the option for Auto. |
+| `live-dictation start --language en` | Force one session to use `en`, `es`, `it` or `pt`. Omit the option for Auto. |
 | `live-dictation toggle` | Start or stop with review. Add `--auto-paste` at start for guarded delivery. |
 | `live-dictation stop` / `cancel` | Finish recognition or discard the session. |
 | `live-dictation copy` / `paste` / `dismiss` | Copy, paste or close a completed result. |
