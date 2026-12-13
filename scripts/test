@@ -4,6 +4,13 @@ cd "$(dirname "$0")/.."
 if ! cargo --version >/dev/null 2>&1 && [[ -x $HOME/.cargo/bin/cargo ]]; then
     export PATH="$HOME/.cargo/bin:$PATH"
 fi
+for script in scripts/* tests/{clipboard,desktop,models.sh,pipewire} plugin/tests/{preview,wayland} \
+    share/{live-dictation-uninstall,omarchy-dictation-live-dictation}; do
+    bash -n "$script"
+done
+if command -v desktop-file-validate >/dev/null; then
+    desktop-file-validate share/*.desktop
+fi
 scripts/sources
 cargo fmt --check
 cargo clippy --locked --all-targets --no-deps -- -D warnings

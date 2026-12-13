@@ -3,7 +3,7 @@
 ## Primary references
 
 - [Telegram Android](https://github.com/DrKLO/Telegram), particularly `TMessagesProj/src/main/java/org/telegram/ui/Dictation/`.
-- [tinyasr](https://github.com/dkaraush/tinyasr): Zipformer-based local recognition and the proposed `en-es-it-pt` language pack.
+- [tinyasr](https://github.com/dkaraush/tinyasr): Zipformer-based local recognition and the selected `en-es-it-pt` language pack.
 - [tinylid](https://github.com/dkaraush/tinylid): Whisper-tiny-derived language identification.
 - [Omarchy](https://github.com/basecamp/omarchy): current plugin, dictation, shell, and clipboard integration contracts.
 
@@ -21,11 +21,9 @@ See [engine and routing](engine.md) for the Telegram, tinyasr and tinylid revisi
 - Display provisional output while speaking and refine it before final delivery.
 - Treat a real Omarchy system as required validation infrastructure.
 
-## Licensing diligence
+## Distribution
 
-The preceding investigation reported GPL-3.0-or-later for tinyasr/tinylid and GPL coverage of relevant model artifacts. Verify each component and artifact at the chosen revision before incorporating it. Preserve required notices and source availability obligations when distributing covered work. Converting a model format does not automatically remove its license conditions.
-
-Earlier conversational statements about exactly when an entire application must be disclosed were overly broad: obligations depend on distribution, combination, and the applicable licenses. Do not use those statements as a legal conclusion for this project. Commercial use and private use are separate from distribution obligations. Private hosting of this repository does not grant additional rights over dependencies. Decide the project's license before shipping code or models.
+Review [the model sources and notices](models.md#sources-and-notices) and the [release checklist](release.md) before making a source or binary release.
 
 ## Open decisions
 

@@ -2,13 +2,25 @@ name: Test
 on: [push, pull_request]
 permissions:
   contents: read
+
 jobs:
   linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: rustup update stable && rustup default stable
-      - run: scripts/models
-      - run: scripts/samples "$RUNNER_TEMP/audio"
-      - run: SAMPLES="$RUNNER_TEMP/audio" scripts/test
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg desktop-file-utils
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Build and run isolated checks
+        run: scripts/test
+      - name: Exercise local recognition with public speech
+        run: |
+          scripts/models
+          scripts/samples "$RUNNER_TEMP/audio"
+          SAMPLES="$RUNNER_TEMP/audio" python3 tests/service.py

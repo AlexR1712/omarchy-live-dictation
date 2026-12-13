@@ -6,7 +6,11 @@ mkdir -p .deps
 fetch() {
     local repo=$1 rev=$2 dir=".deps/$1"
     if [[ -e $dir ]]; then
-        [[ $(git -C "$dir" rev-parse HEAD) == "$rev" ]] && git -C "$dir" diff --quiet HEAD && return
+        if [[ $(git -C "$dir" rev-parse HEAD) == "$rev" ]] &&
+            git -C "$dir" diff --quiet HEAD &&
+            [[ -z $(git -C "$dir" ls-files --others) ]]; then
+            return
+        fi
         echo "Unexpected source in $dir. Move it aside and rerun scripts/sources." >&2
         exit 1
     fi

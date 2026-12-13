@@ -13,7 +13,7 @@ scripts/samples "$samples"
 SAMPLES="$samples" scripts/test
 ```
 
-The additional desktop checks use jq and the installed Omarchy tools.
+The additional desktop checks use jq, desktop-file-utils and the installed Omarchy tools.
 
 ```sh
 tests/desktop
@@ -35,7 +35,7 @@ The Wayland check briefly shows an overlay. Keep the focused window and monitor 
 - PipeWire routed a Spanish clip in real time between two isolated ports. The service emitted nonzero levels, revised text and a confirmed Spanish result. A separate English run used the user-installed plugin, backend adapter and a temporary service with an isolated PipeWire recorder. The overlay stayed on the focused monitor, retained window focus and disappeared on dismissal. Neither test sampled physical microphones.
 - The Quickshell preview tested markup as plain text, malformed and stale frames, replacement, control actions and opaque fallback. Inspected dark, light, right-to-left and long text previews. The Wayland smoke test exercised disconnect, reconnect and dismissal. The installed plugin loaded a watcher in the running Omarchy shell.
 - In isolated headless Sway, a real Wayland clipboard and a disposable foot terminal received exactly the final transcript. The test adapts Hyprland's active-window query and universal paste to Sway and wtype. It does not execute the live desktop's Hyprland key dispatch.
-- Local install and upgrade passed. The isolated desktop check selected and removed the backend twice, restoring both a previous selection and an unset default.
+- Local install and upgrade passed. The isolated desktop check covered cancellation, keeping and purging models, offline removal, restoring the previous backend, clearing a previously unset selection and preserving a replacement backend. It checked that a symlinked model directory prevents purge and that unrelated files survive.
 
 ## Long sessions
 

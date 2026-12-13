@@ -23,6 +23,14 @@ and repeated setup using small synthetic files.
 
 ## Sources and notices
 
+[scripts/sources](../scripts/sources) fetches the Rust code for
+[tinyasr](https://github.com/dkaraush/tinyasr/tree/70ba462fabf7683f1da0252f8223a94396aca4f6)
+and [tinylid](https://github.com/dkaraush/tinylid/tree/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f)
+at the same commits as the downloads below. Both crates declare
+`GPL-3.0-or-later`. The executable links both crates. The weights are
+separate files loaded at runtime. Neither the downloaded sources nor
+the weights are tracked here.
+
 | Installed file | Pinned upstream artifact | Unpacked bytes |
 | --- | --- | ---: |
 | `asr.bin` | [tinyasr · en-es-it-pt.tzf.gz](https://github.com/dkaraush/tinyasr/blob/70ba462fabf7683f1da0252f8223a94396aca4f6/models/en-es-it-pt.tzf.gz) | 36,923,569 |
@@ -33,7 +41,43 @@ and repeated setup using small synthetic files.
 - The unpacked VAD hash matches [Silero's upstream ONNX file](https://github.com/snakers4/silero-vad/blob/57053ec6ef95ab4704d380e3ff5b98c2f093586c/src/silero_vad/data/silero_vad.onnx). Copyright © 2020-present Silero Team. See the [MIT license and notice](https://github.com/snakers4/silero-vad/blob/57053ec6ef95ab4704d380e3ff5b98c2f093586c/LICENSE).
 - [tinylid's crate manifest](https://github.com/dkaraush/tinylid/blob/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f/Cargo.toml) specifies GPL-3.0-or-later. The pinned repository contains a [GPLv3 license](https://github.com/dkaraush/tinylid/blob/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f/LICENSE) and no separate statement about its weights. Confirm model terms before redistribution.
 
-No model files are checked into this repository. Before distributing a build, review the project license, source availability and third-party notices for both the linked Rust libraries and any models to be shipped.
+## Checking a release
+
+Use a fresh checkout. [Cargo.lock](../Cargo.lock) pins registry dependencies,
+but the two local path dependencies rely on the commits in `scripts/sources`.
+The following commands show the actual revisions and the declared terms
+of each package resolved for a native build. For a cross-build, substitute
+the target triple for `$host`.
+
+```sh
+scripts/sources
+for repo in .deps/tinyasr .deps/tinylid; do
+    git -C "$repo" rev-parse HEAD
+    git -C "$repo" status --porcelain --untracked-files=all
+done
+host=$(rustc -vV | sed -n 's/^host: //p')
+cargo metadata --locked --format-version 1 --filter-platform "$host" |
+    jq -r '.packages[] | [.name, .version, (.license // .license_file // "unspecified")] | @tsv' |
+    sort
+```
+
+Expect each revision to match the script and each status to be empty.
+Record the compiler version with `rustc -Vv`. A lockfile alone does not
+pin the compiler, system tools or desktop.
+
+- **Source release.** Document the owner's license choice, check compatibility
+  with the linked dependencies and preserve third-party notices. Keep model
+  files, dependency checkouts and downloaded recordings out of the source archive.
+- **Binary release.** Check [GPLv3 sections 1 and 4–6](https://github.com/dkaraush/tinyasr/blob/70ba462fabf7683f1da0252f8223a94396aca4f6/LICENSE)
+  for the release method. Prepare the corresponding source, including the
+  matching dependency sources and build and installation scripts. Collect
+  the applicable licenses and copyright notices from the actual packages.
+  The metadata listing is only an inventory. For example, the locked
+  `unicode-ident` crate declares an additional `Unicode-3.0` term.
+- **Model changes.** Check upstream notices again when changing revisions.
+  Update the source and archive pins together, verify both compressed and
+  unpacked hashes, rebuild the executable with the new manifest and rerun
+  the [speech checks](validation.md).
 
 ## Reproduce the four speech checks
 
@@ -59,6 +103,16 @@ done
 | `en.wav` | [en_us dev, ID 1548](https://huggingface.co/datasets/google/fleurs/blob/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/en_us/dev.tsv) | `10010138729160973689.wav` | 6.54 s |
 | `it.wav` | [it_it dev, ID 1618](https://huggingface.co/datasets/google/fleurs/blob/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/it_it/dev.tsv) | `10017639081645832204.wav` | 15.84 s |
 | `pt.wav` | [pt_br dev, ID 1565](https://huggingface.co/datasets/google/fleurs/blob/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/pt_br/dev.tsv) | `10021311324523185658.wav` | 11.82 s |
+
+The [dataset card](https://huggingface.co/datasets/google/fleurs/blob/70bb2e84b976b7e960aa89f1c648e09c59f894dd/README.md)
+credits Alexis Conneau, Min Ma, Simran Khanuja, Yu Zhang, Vera Axelrod,
+Siddharth Dalmia, Jason Riesa, Clara Rivera and Ankur Bapna (2022).
+The [service tests](../tests/service.py) check short excerpts of the
+transcripts. Some tests trim, pad or concatenate recordings in temporary
+directories. When sharing a sample or excerpt, include the dataset credit,
+the source and recording ID above, the [CC BY 4.0 license](https://creativecommons.org/licenses/by/4.0/)
+and a description of any changes. See [section 3](https://creativecommons.org/licenses/by/4.0/legalcode.en#s3)
+for the attribution terms.
 
 These clips exercise language detection and transcription. They are too few
 for an accuracy estimate and do not exercise microphone capture.

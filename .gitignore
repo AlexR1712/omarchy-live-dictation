@@ -1,3 +1,30 @@
 /target/
 /.deps/
 __pycache__/
+
+# Local models, speech samples, transcripts and diagnostics
+*.bin
+*.tzf
+*.onnx
+*.gz
+*.wav
+*.pcm
+*.flac
+*.mp3
+*.m4a
+*.ogg
+*.opus
+*.webm
+*.jsonl
+*.log
+/recordings/
+/transcripts/
+/models/
+/samples/
+
+# Local environment and private keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key

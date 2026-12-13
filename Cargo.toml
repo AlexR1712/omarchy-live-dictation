@@ -3,6 +3,9 @@ name = "live-dictation"
 version = "0.1.0"
 edition = "2024"
 publish = false
+description = "Local multilingual dictation with a live Omarchy overlay"
+repository = "https://github.com/AlexR1712/omarchy-live-dictation"
+readme = "README.md"
 
 [dependencies]
 anyhow = "1"
