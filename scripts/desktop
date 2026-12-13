@@ -12,6 +12,8 @@ app=$data/applications/live-dictation.desktop
 bin=$HOME/.local/bin/live-dictation
 adapter=$HOME/.local/bin/omarchy-dictation-live-dictation
 uninstaller=$HOME/.local/bin/live-dictation-uninstall
+updater=$HOME/.local/bin/live-dictation-update
+update_unit=$config/systemd/user/live-dictation-update
 remove_app=$data/applications/live-dictation-uninstall.desktop
 
 fail() { echo "$*" >&2; exit 1; }
@@ -26,7 +28,7 @@ idle() {
 
 case ${1:-} in
 install)
-    for tool in omarchy omarchy-shell gum omarchy-launch-floating-terminal-with-presentation pw-record wl-copy hyprctl jq systemctl; do
+    for tool in omarchy omarchy-shell gum omarchy-launch-floating-terminal-with-presentation pw-record wl-copy hyprctl jq systemctl python3 ssh-keygen notify-send flock curl; do
         command -v "$tool" >/dev/null || fail "Missing $tool"
     done
     omarchy plugin validate plugin
@@ -37,9 +39,18 @@ install)
     scripts/sources
     cargo build --locked --release
     [[ ! -L $state && ! -L $state/installed ]] || fail "Refusing to install through a state symlink."
+    mkdir -p "$state"
+    exec 9<"$state"
+    flock -n 9 || fail 'Another installation or update is in progress.'
+    previous_install=$(cat "$state/installed" 2>/dev/null || true)
+    if [[ $previous_install != v3 ]]; then
+        for path in "$updater" "$update_unit".{timer,service} "$state"/{release-signers,models.sha256}; do
+            [[ ! -e $path && ! -L $path ]] || fail "Refusing to overwrite $path"
+        done
+    fi
     restart_shell=false
     # Upgrade installations that predate the standalone uninstaller.
-    if [[ ! -f $state/installed || $(cat "$state/installed") != v2 ]]; then
+    if [[ $previous_install != v2 && $previous_install != v3 ]]; then
         for path in "$uninstaller" "$remove_app"; do
             [[ ! -e $path && ! -L $path ]] || fail "Refusing to overwrite $path"
         done
@@ -60,7 +71,10 @@ install)
         done
     fi
     mkdir -p "$state" "$plugin/i18n" "${unit%/*}" "${app%/*}" "${bin%/*}"
-    echo v2 > "$state/installed"
+    echo v3 > "$state/installed"
+    install -m755 share/live-dictation-update "$updater"
+    install -m644 share/live-dictation-update.{service,timer} "${unit%/*}/"
+    install -m644 share/release-signers models.sha256 "$state/"
     install -m755 share/live-dictation-uninstall "$uninstaller"
     install -m644 share/live-dictation-uninstall.desktop "$remove_app"
     install -m755 target/release/live-dictation "$bin.new"
@@ -87,6 +101,10 @@ install)
         sleep .05
     done
     "$bin" status | jq -e '.state == "idle"' >/dev/null
+    if [[ $previous_install != v3 ]]; then
+        flock -u 9
+        systemctl --user enable --now live-dictation-update.timer
+    fi
     echo "Choose Uninstall Live Dictation from the app menu for removal options."
     echo "Launch Live Dictation from the app menu. Run scripts/desktop select to use Omarchy's dictation keys."
     ;;

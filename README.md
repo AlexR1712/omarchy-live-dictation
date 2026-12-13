@@ -10,11 +10,11 @@ Dictate into the app that already has keyboard focus. A small overlay shows the 
 
 - **Auto by default.** English, Spanish, Italian and Portuguese. Pause briefly when switching languages. An uncertain language decision keeps the current recognition running.
 - **No fixed recording duration.** Speak until you stop or cancel. Audio is processed in bounded windows. The overlay shows recent text and delivery uses the whole transcript.
-- **Local after setup.** No account or API key. The service opens the microphone only during recording and keeps no transcript history.
+- **Offline recognition.** Dictation needs no account or API key. A separate timer [checks for updates](#upgrade) daily. The service opens the microphone only during recording and keeps no transcript history.
 
 ## Install
 
-Use a standard Omarchy session with Git, current stable Rust and Cargo, a linker, Bash, curl, gzip, jq, PipeWire, wl-clipboard and the Omarchy shell. The uninstaller uses Gum and Omarchy’s floating terminal. Make sure `~/.local/bin` is on the desktop session’s PATH. FFmpeg is optional for file transcription and tests.
+Use a standard Omarchy session with Git, current stable Rust and Cargo, a linker, Bash, curl, gzip, jq, Python 3, OpenSSH, flock, notify-send, PipeWire, wl-clipboard and the Omarchy shell. The uninstaller uses Gum and Omarchy’s floating terminal. Make sure `~/.local/bin` is on the desktop session’s PATH. FFmpeg is optional for file transcription and tests.
 
 ```sh
 git clone https://github.com/AlexR1712/omarchy-live-dictation.git
@@ -80,7 +80,18 @@ touch "${XDG_CONFIG_HOME:-$HOME/.config}/live-dictation/review"
 
 ## Upgrade
 
-Finish any dictation, update your checkout and rerun `scripts/models` and `scripts/desktop install`. Changed overlay code triggers a restart of the Omarchy shell to clear cached QML. The bar may briefly disappear. Applications stay open.
+The user timer checks GitHub Releases daily and sends one notification per new stable version. Automatic installation is **off by default**. Private repositories require an authenticated GitHub CLI (`gh auth login`). Public releases work without credentials. If your installation predates this feature, update the source checkout and rerun `scripts/models` and `scripts/desktop install` once.
+
+| Command | Effect |
+| --- | --- |
+| `live-dictation update --check` | Check for a release without downloading the app. |
+| `live-dictation update` | Verify and install the latest compatible signed release now. |
+| `live-dictation update --auto on` | Install updates during daily checks when idle. |
+| `live-dictation update --auto off` | Return to notifications only. |
+
+Finish or dismiss any dictation first. An unattended update waits until a future daily check if the service is busy. Updates preserve preferences, models and the selected dictation backend. Changed overlay files trigger an Omarchy shell restart. The bar may briefly disappear. If activation fails, the updater restores the previous files and attempts to restart that version.
+
+To stop scheduled network checks entirely, run `systemctl --user disable --now live-dictation-update.timer`. Use `enable --now` to resume. Check `journalctl --user -u live-dictation-update.service` for failures. Only [packaged releases](docs/release.md#signed-desktop-updates) are offered. You can still build from source to try unreleased changes.
 
 ## Uninstall
 
@@ -89,7 +100,7 @@ Press **Super + Space** and select **Uninstall Live Dictation**, or run `live-di
 | From the checkout | Effect |
 | --- | --- |
 | `scripts/desktop remove` | Remove the app, launchers, service and plugin. Keep downloaded models and preferences. |
-| `scripts/desktop remove --purge` | Also delete the three default model files, saved language and review preference. |
+| `scripts/desktop remove --purge` | Also delete the three default model files, saved language, review preference and automatic installation preference. |
 
 These two commands run without a prompt. If Live Dictation is still selected, removal restores the previous backend or clears the selection if there was none. A different backend selected later stays in place. Omarchy keeps a plugin backup. Custom model directories, unrelated files and the source checkout are left alone.
 

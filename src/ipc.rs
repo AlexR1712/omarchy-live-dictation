@@ -16,7 +16,7 @@ use tokio::{
     time::timeout,
 };
 
-fn directory() -> Result<PathBuf> {
+pub fn directory() -> Result<PathBuf> {
     Ok(
         PathBuf::from(env::var_os("XDG_RUNTIME_DIR").context("Missing XDG_RUNTIME_DIR")?)
             .join("live-dictation"),

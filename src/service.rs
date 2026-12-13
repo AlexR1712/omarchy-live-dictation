@@ -241,6 +241,10 @@ impl Service {
         match request.action {
             Watch | Status => {}
             Toggle | Start if self.job.is_none() => {
+                // Serialize starts with the updater's last idle check. Existing
+                // recordings can still stop and the updater can query status.
+                let guard = fs::File::create(ipc::directory()?.join("update.lock"))?;
+                guard.try_lock_shared().context("Update in progress")?;
                 self.begin(request.language.unwrap_or(self.default), request.auto_paste)
                     .await
             }

@@ -20,6 +20,10 @@ jobs:
       - name: Build and run isolated checks
         run: scripts/test
       - name: Exercise local recognition with public speech
+        # Use the same numeric kernels as the reference transcripts across runner CPUs.
+        env:
+          TINYASR_X86: avx2
+          TINYASR_INT_X86: avx2
         run: |
           scripts/models
           scripts/samples "$RUNNER_TEMP/audio"

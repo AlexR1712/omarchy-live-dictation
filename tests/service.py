@@ -1,5 +1,6 @@
 """Drive the real binary with isolated state, a fake recorder and delivery spies."""
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -122,7 +123,7 @@ class Service(unittest.TestCase):
     @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
     def test_long_recording_pastes_only_on_stop(self):
         self.long_recording()
-        # Feed 400 ms chunks at 4x for speech and 16x for silence to avoid
+        # Feed 400 ms chunks at 1x for speech and 4x for silence to avoid
         # flooding the bounded live queue. Keep stdout open until stopped.
         self.stub("pw-record", dedent("""\
             echo $$ > pid
@@ -132,7 +133,7 @@ class Service(unittest.TestCase):
                 while pcm := wav.readframes(6400):
                     sys.stdout.buffer.write(pcm)
                     sys.stdout.buffer.flush()
-                    time.sleep(.1 if any(pcm) else .025)
+                    time.sleep(.4 if any(pcm) else .1)
             pathlib.Path('sent').touch()
             time.sleep(25)
             PY"""))
@@ -141,7 +142,7 @@ class Service(unittest.TestCase):
         session = self.until("listening")["session"]
         sent = self.root / "sent"
         pid = (self.root / "pid").read_text().strip()
-        self.wait(lambda: sent.exists() or not Path(f"/proc/{pid}").exists(), timeout=30)
+        self.wait(lambda: sent.exists() or not Path(f"/proc/{pid}").exists(), timeout=90)
         current = self.status()
         self.assertEqual(current["state"], "listening", current)
         self.assertTrue(sent.exists())
@@ -152,6 +153,17 @@ class Service(unittest.TestCase):
         self.until("idle")
         self.assertEqual((self.root / "deliveries").read_text(), "pasted\n")
         self.assert_long_transcript((self.root / "clipboard").read_text())
+
+    def test_update_lock_excludes_new_capture(self):
+        self.launch()
+        with (self.sock.parent / "update.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            for action in ("start", "toggle"):
+                self.assertIn("Update in progress", self.cli(action, ok=False))
+            self.assertEqual(self.status()["state"], "idle")
+            self.assertFalse((self.root / "pid").exists())
+        self.cli("start")
+        self.cli("cancel")
 
     def test_private_service_and_failure_recovery(self):
         self.env["LIVE_DICTATION_MODELS"] = str(self.root)

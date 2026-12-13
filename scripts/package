@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Build and sign a local desktop release. Never uploads files or creates tags.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $# == 1 ]] || { echo 'Usage: scripts/package PATH_TO_SIGNING_KEY' >&2; exit 2; }
+scripts/sources
+cargo build --release --locked
+python3 -I - "$1" <<'PY'
+import json
+from pathlib import Path
+import runpy
+import sys
+import zipfile
+
+updater = runpy.run_path("share/live-dictation-update")
+binary = Path("target/release/live-dictation")
+version = ".".join(map(str, updater["installed"](binary)))
+if json.loads(Path("plugin/manifest.json").read_text())["version"] != version:
+    sys.exit("Set the same version in Cargo.toml and plugin/manifest.json")
+archive = Path("target") / updater["asset_name"]("v" + version)
+with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+    for name in updater["layout"]():
+        bundle.write(binary if name == "live-dictation" else name, name)
+    for pattern in ("plugin/*.qml", "plugin/*.js", "plugin/manifest.json", "plugin/i18n/*.json", "models.sha256"):
+        for path in sorted(Path().glob(pattern)):
+            bundle.write(path)
+Path(str(archive) + ".sig").unlink(missing_ok=True)
+updater["run"]("ssh-keygen", "-Y", "sign", "-f", sys.argv[1], "-n", archive.name, archive)
+updater["verify"](archive, "share/release-signers")
+print(f"Verified {archive} and {archive}.sig")
+PY
