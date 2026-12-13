@@ -17,6 +17,7 @@ cat > "$work/omarchy" <<'MOCK'
 #!/bin/bash
 set -eu
 case "$1 $2" in
+  'restart shell') echo restarted >> "$HOME/restarts" ;;
   'plugin validate') omarchy-plugin-validate "$3" ;;
   'plugin enable') test -f "$HOME/.config/omarchy/plugins/$3/manifest.json" ;;
   'plugin remove') mv "$HOME/.config/omarchy/plugins/$3" "$HOME/.config/omarchy/backup-$$" ;;
@@ -26,7 +27,13 @@ MOCK
 chmod +x "$work/omarchy"
 for previous in '' dummy-backend; do
     if [[ -n $previous ]]; then omarchy-dictation-use "$previous"; fi
+    : > "$HOME/restarts"
     scripts/desktop install
+    scripts/desktop install
+    [[ ! -s $HOME/restarts ]]
+    echo '// old overlay' >> "$HOME/.config/omarchy/plugins/alexr1712.live-dictation/DictationCard.qml"
+    scripts/desktop install
+    [[ $(cat "$HOME/restarts") == restarted ]]
     [[ $(omarchy-default-dictation 2>/dev/null || true) == "$previous" ]]
     scripts/desktop select
     scripts/desktop select

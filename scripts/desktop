@@ -35,12 +35,21 @@ install)
     fi
     scripts/sources
     cargo build --locked --release
+    restart_shell=false
     if [[ ! -e $state/installed ]]; then
         for path in "$plugin" "$unit" "$app" "$bin" "$adapter"; do
             [[ ! -e $path && ! -L $path ]] || fail "Refusing to overwrite $path"
         done
     else
         idle
+        # Quickshell can reuse cached components even after reloadPlugins.
+        # Only restart the shell when replacing installed overlay code.
+        for file in plugin/*.qml plugin/*.js; do
+            if ! cmp -s "$file" "$plugin/${file##*/}"; then
+                restart_shell=true
+                break
+            fi
+        done
     fi
     mkdir -p "$state" "$plugin/i18n" "${unit%/*}" "${app%/*}" "${bin%/*}"
     touch "$state/installed"
@@ -56,7 +65,12 @@ install)
     systemctl --user daemon-reload
     systemctl --user enable live-dictation.service
     systemctl --user restart live-dictation.service
-    omarchy-shell shell rescanPlugins >/dev/null
+    if [[ $restart_shell == true ]]; then
+        echo "Overlay code changed. Restarting the Omarchy shell."
+        omarchy restart shell
+    else
+        omarchy-shell shell rescanPlugins >/dev/null
+    fi
     omarchy plugin enable "$id"
     for attempt in {1..40}; do
         "$bin" status &>/dev/null && break

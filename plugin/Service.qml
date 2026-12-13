@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import Quickshell.Wayland
+import qs.Commons as Commons
 import qs.Ui
 import "Snapshot.js" as Snapshot
 
@@ -16,6 +17,7 @@ Item {
   function receive(line) {
     const next = Snapshot.parse(line, session, seq)
     if (!next) return
+    previewTimeout.stop()
     reconnect.interval = 500
     session = next.session
     seq = next.seq
@@ -28,8 +30,29 @@ Item {
   }
 
   function close() {
+    previewTimeout.stop()
     opened = false
     if (card.opacity === 0) card.frame = null
+  }
+
+  // Exercise the installed overlay without opening the microphone. Real
+  // snapshots always take priority and keep their own session ordering.
+  Commons.ShellIpc {
+    target: "alexr1712.live-dictation"
+    function preview(): string {
+      if (root.opened || root.session < 0) return "busy"
+      card.frame = { preview: true, state: "listening", text: "Live Dictation · Demo",
+                     language: "auto", automatic: true, level: 0.45 }
+      root.opened = true
+      previewTimeout.start()
+      return "ok"
+    }
+  }
+
+  Timer {
+    id: previewTimeout
+    interval: 4000
+    onTriggered: root.close()
   }
 
   // A dead watcher must never leave the microphone looking live. The next
@@ -40,6 +63,7 @@ Item {
     running: true
     stdout: SplitParser { onRead: line => root.receive(line) }
     onExited: {
+      previewTimeout.stop()
       root.session = -1
       root.seq = -1
       if (root.opened) card.frame = { state: "disconnected" }
@@ -108,7 +132,7 @@ Item {
       onOpacityChanged: if (!root.opened && opacity === 0) frame = null
       onRequest: command => {
         if (!shown || busy) return
-        if (root.session < 0) root.close()
+        if (card.frame?.preview || root.session < 0) root.close()
         else action.exec(["live-dictation", command, "--session", String(root.session)])
       }
     }

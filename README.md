@@ -52,6 +52,7 @@ o.bind("SUPER + SHIFT + D", "Live dictation", "live-dictation toggle")
 | `live-dictation copy` / `paste` | Deliver a completed transcript once |
 | `live-dictation dismiss` | Close a result or error |
 | `live-dictation status` / `watch` | Print a snapshot or stream live JSON, including transcript text |
+| `omarchy-shell alexr1712.live-dictation preview` | Show a four-second demo of the installed overlay without recording or pasting. Returns `busy` if the overlay is in use or disconnected. |
 | `live-dictation transcribe audio.wav --json` | Transcribe a local file with partial updates. Omit `--json` for just the final text. |
 
 ### Privacy and limits
@@ -63,7 +64,9 @@ o.bind("SUPER + SHIFT + D", "Live dictation", "live-dictation toggle")
 
 ## Maintenance
 
-Rerun both installation commands to upgrade. `scripts/desktop remove` removes the launcher, adapter, binary, plugin and service, restoring the previous backend if Live Dictation is still selected. Omarchy backs up the plugin. Models and the language preference remain under the XDG data and state directories in `live-dictation/`.
+Rerun both installation commands to upgrade. When an upgrade replaces overlay code, the installer restarts the Omarchy shell to clear cached QML. The bar may briefly disappear. Applications stay open.
+
+`scripts/desktop remove` removes the launcher, adapter, binary, plugin and service, restoring the previous backend if Live Dictation is still selected. Omarchy backs up the plugin. Models and the language preference remain under the XDG data and state directories in `live-dictation/`.
 
 If the overlay is missing, check `systemctl --user status live-dictation`, `live-dictation status`, and `omarchy plugin list`. Run `scripts/models --check` for model errors and restart the service after replacing models. For silence check the input and mute state with `wpctl status` and `wpctl get-volume @DEFAULT_AUDIO_SOURCE@`.
 
