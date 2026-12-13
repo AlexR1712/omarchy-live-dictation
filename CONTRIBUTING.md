@@ -2,6 +2,8 @@
 
 You can build and test the Rust service on Linux without installing the desktop plugin. See [the architecture](docs/architecture.md) for the path from audio capture to delivery and [the engine notes](docs/engine.md) for language detection and replay.
 
+Write documentation, examples and screenshot captions in English. Keep the desktop translations and multilingual recognition fixtures intact.
+
 ## Build and test
 
 Use current stable Rust with Cargo, rustfmt and Clippy, a system linker, Git, Bash, GNU coreutils, gzip, OpenSSH and Python 3. From the repository root run
@@ -23,7 +25,7 @@ export SAMPLES="$work/samples"
 scripts/models
 scripts/samples "$SAMPLES"
 scripts/test
-target/release/live-dictation transcribe "$SAMPLES/es.wav" --json
+target/release/live-dictation transcribe "$SAMPLES/en.wav" --json
 ```
 
 The service tests use a fake recorder and delivery commands. File transcription prints the transcript to stdout. Use public fixtures or invented text for logs, screenshots and bug reports. Keep recordings, weights and local state outside the repository.
@@ -34,7 +36,7 @@ On Omarchy, choose the checks relevant to your change. Run these from the same c
 
 | Command | Coverage |
 | --- | --- |
-| `LANGUAGE_CODE=es plugin/tests/preview "$work/preview.png"` | Render sample text offscreen |
+| `LANGUAGE_CODE=en plugin/tests/preview "$work/preview.png"` | Render sample text offscreen |
 | `plugin/tests/preview --gallery "$work/gallery"` | Check and render all [overlay states](docs/visual-design.md) |
 | `tests/desktop` | Install, upgrade, select and remove in a temporary home |
 | `tests/pipewire "$SAMPLES/es.wav"` | Route a fixture between temporary PipeWire nodes without the hardware microphone |

@@ -1,6 +1,6 @@
 # Live Dictation overlay
 
-![Live Dictation with a bilingual sample](overlay.png)
+![Live Dictation with an English sample](overlay.png)
 
 The overlay belongs to the focused monitor. [Service.qml](../plugin/Service.qml) maps a transparent Quickshell layer with no keyboard focus and restricts pointer input and native blur to the card. The card is centered in the usable width between Hyprland’s reserved edges. It leaves at least 14 spacing units above a bottom bar. On a 1080p display with a 26-pixel bottom bar and standard spacing, its bottom edge is 40 pixels above the screen edge.
 
