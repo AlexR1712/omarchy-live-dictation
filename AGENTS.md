@@ -7,6 +7,7 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md) for the build and isolated tests. 
 - `src/main.rs` defines the CLI. `src/ipc.rs` and `src/service.rs` own the private socket and session lifecycle. Keep [the protocol](docs/architecture.md), `plugin/Snapshot.js` and `tests/service.py` aligned.
 - `src/audio.rs` supervises capture and file decoding. `src/engine.rs` handles [language decisions, replay and assembly](docs/engine.md). Keep inference off the Tokio control loop.
 - `src/delivery.rs` guards clipboard and paste. `share/` contains the shortcut adapter, launcher and systemd unit. `scripts/desktop` manages installation and backend selection. Keep standalone removal in `share/live-dictation-uninstall` aligned with both installation paths and `tests/desktop`.
+- `share/live-dictation-update` defines the release layout shared with `scripts/package`. Keep `scripts/desktop`, the standalone uninstaller and [release instructions](docs/release.md) in sync. Use `python3 tests/update.py` for isolated tests with disposable signing keys. Keep release private keys outside the checkout.
 - `plugin/` contains the Quickshell service and overlay. Keep strings in `plugin/i18n/`. Check [visual behavior](docs/visual-design.md) with `plugin/tests/preview`.
 
 ## Invariants

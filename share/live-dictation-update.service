@@ -1,0 +1,9 @@
+[Unit]
+Description=Check signed Live Dictation releases
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/live-dictation-update --scheduled
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=10min

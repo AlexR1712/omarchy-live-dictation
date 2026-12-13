@@ -17,6 +17,7 @@ cargo clippy --locked --all-targets --no-deps -- -D warnings
 cargo test --locked --release
 cargo build --locked --release
 tests/models.sh
+python3 tests/update.py
 python3 tests/service.py
 if command -v omarchy >/dev/null; then
     plugin/tests/preview

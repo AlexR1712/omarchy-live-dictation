@@ -70,7 +70,10 @@ for previous in '' dummy-backend; do
     scripts/desktop select
     [[ $(omarchy-default-dictation) == live-dictation ]]
     omarchy-dictation stop
-    [[ -x $uninstaller ]]
+    [[ -x $uninstaller && -x $HOME/.local/bin/live-dictation-update ]]
+    [[ -f $XDG_CONFIG_HOME/systemd/user/live-dictation-update.timer ]]
+    live-dictation update --auto on
+    [[ -f $config/auto-update ]]
     desktop-file-validate "$launcher"
     grep -Fxq 'Exec=omarchy-launch-floating-terminal-with-presentation live-dictation-uninstall' "$launcher"
     (cd "$HOME" && ANSWER=cancel live-dictation-uninstall) && exit 1
@@ -81,6 +84,8 @@ for previous in '' dummy-backend; do
         scripts/desktop remove
     fi
     [[ ! -e $launcher && ! -e $uninstaller && ! -e $state/installed ]]
+    [[ ! -e $HOME/.local/bin/live-dictation-update && ! -e $XDG_CONFIG_HOME/systemd/user/live-dictation-update.timer ]]
+    [[ ! -e $state/release-signers && -f $config/auto-update ]]
     [[ -f $models/asr.bin && -f $state/language && -f $config/review ]]
     [[ $(omarchy-default-dictation 2>/dev/null || true) == "$previous" ]]
     [[ ! -e $work/.local/bin/live-dictation && ! -L $work/.local/bin/omarchy-dictation-live-dictation ]]
@@ -108,7 +113,7 @@ mv "$work/saved" "$models"
 (cd "$HOME" && ANSWER=purge live-dictation-uninstall)
 [[ $(omarchy-default-dictation) == replacement ]]
 [[ ! -e $uninstaller && ! -e $launcher && ! -e $state/language && ! -e $config/review ]]
-[[ -f $models/notes && -f $config/notes ]]
+[[ ! -e $config/auto-update && -f $models/notes && -f $config/notes ]]
 for file in asr.bin vad.bin lid.bin; do
     [[ ! -e $models/$file && -f $LIVE_DICTATION_MODELS/$file ]]
 done

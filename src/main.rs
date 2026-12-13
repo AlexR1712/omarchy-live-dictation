@@ -36,6 +36,15 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Install a signed release, check availability or configure unattended installation
+    Update {
+        /// Check for a newer release without installing it
+        #[arg(long, conflicts_with = "auto")]
+        check: bool,
+        /// Turn automatic installation on or off (default off)
+        #[arg(long, value_parser = ["on", "off"])]
+        auto: Option<String>,
+    },
     /// Print a snapshot, then live snapshots until disconnected
     Watch,
     /// Print a snapshot of the current session
@@ -152,6 +161,19 @@ async fn main() -> Result<()> {
             language,
             json,
         } => return audio::transcribe(file, language, json).await,
+        Update { check, auto } => {
+            use std::os::unix::process::CommandExt;
+            let helper = env::current_exe()?.with_file_name("live-dictation-update");
+            let mut updater = std::process::Command::new(helper);
+            if check {
+                updater.arg("--check");
+            }
+            if let Some(value) = auto {
+                updater.args(["--auto", &value]);
+            }
+            return Err(updater.exec())
+                .context("Install the desktop updater with scripts/desktop install");
+        }
         Watch => (Action::Watch, None, None),
         Status => (Action::Status, None, None),
         Start(a) => (Action::Start, a.guard.session, a.language),

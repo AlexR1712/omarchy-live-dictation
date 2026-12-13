@@ -1,5 +1,6 @@
 """Drive the real binary with isolated state, a fake recorder and delivery spies."""
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -152,6 +153,17 @@ class Service(unittest.TestCase):
         self.until("idle")
         self.assertEqual((self.root / "deliveries").read_text(), "pasted\n")
         self.assert_long_transcript((self.root / "clipboard").read_text())
+
+    def test_update_lock_excludes_new_capture(self):
+        self.launch()
+        with (self.sock.parent / "update.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            for action in ("start", "toggle"):
+                self.assertIn("Update in progress", self.cli(action, ok=False))
+            self.assertEqual(self.status()["state"], "idle")
+            self.assertFalse((self.root / "pid").exists())
+        self.cli("start")
+        self.cli("cancel")
 
     def test_private_service_and_failure_recovery(self):
         self.env["LIVE_DICTATION_MODELS"] = str(self.root)

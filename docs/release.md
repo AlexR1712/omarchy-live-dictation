@@ -28,3 +28,15 @@ git archive --format=tar HEAD | tar -tf -
 ## Binary or model distribution
 
 Review the exact component versions and [release materials](models.md) separately for any packaged build. Keep the matching source, checksums, notices and installation instructions together. Resolve the terms for each model before bundling weights. The source checkout uses a separate model downloader.
+
+## Signed desktop updates
+
+Use a clean checkout on the target Omarchy architecture. Bump the version in Cargo.toml, Cargo.lock and plugin/manifest.json together. Run the fixture suite and `tests/desktop`. Use a dedicated Ed25519 signing key stored outside the repository. Only the public key belongs in `share/release-signers`. Keep a secure backup of the private key. For a planned rotation, distribute the new public key in a release signed by the old key before switching signers.
+
+```sh
+scripts/package /path/to/private/release-key
+```
+
+This builds with the locked Rust dependencies, packages the executable, helper scripts, desktop files, systemd units, model checksums, public key and runtime plugin, then signs and verifies the ZIP locally. It does not upload anything. Review the files under `target/` and the distribution checklist above before publishing. For a stable GitHub Release tagged `vX.Y.Z`, attach both `live-dictation-vX.Y.Z-linux-ARCH.zip` and its matching `.zip.sig` for each supported architecture. Use the architecture reported by `uname -m`. The full ZIP filename is the OpenSSH signature namespace.
+
+The updater compares stable numeric versions from the most recent 100 releases, skips drafts and prereleases, and requires the expected binary and plugin versions. A changed model checksum manifest requires an explicit source upgrade. The updater locks the installation, stages verified files, blocks new recordings during activation and checks service readiness. File replacement uses per-file atomic renames. Rollback handles installation and activation errors. After an interrupted machine shutdown, rerun the source installer to repair an incomplete installation.

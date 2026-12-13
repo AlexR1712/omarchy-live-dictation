@@ -1,0 +1,284 @@
+#!/usr/bin/python3 -I
+"""Per-user updater. Never import or execute a downloaded file before verification."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+REPO = "repos/AlexR1712/omarchy-live-dictation"
+ID = "alexr1712.live-dictation"
+HOME = Path.home()
+BIN = HOME / ".local/bin"
+APP = BIN / "live-dictation"
+CONFIG = Path(os.getenv("XDG_CONFIG_HOME") or HOME / ".config")
+DATA = Path(os.getenv("XDG_DATA_HOME") or HOME / ".local/share")
+STATE = Path(os.getenv("XDG_STATE_HOME") or HOME / ".local/state") / "live-dictation"
+AUTO = CONFIG / "live-dictation/auto-update"
+PLUGIN = HOME / ".config/omarchy/plugins" / ID
+UNITS = CONFIG / "systemd/user"
+LIMIT = 64 * 1024 * 1024
+COMMANDS = ("live-dictation-update", "live-dictation-uninstall", "omarchy-dictation-live-dictation")
+SERVICES = ("live-dictation.service", "live-dictation-update.service", "live-dictation-update.timer")
+LAUNCHERS = ("live-dictation.desktop", "live-dictation-uninstall.desktop")
+
+
+def layout():
+    files = {"live-dictation": APP, "share/release-signers": STATE / "release-signers"}
+    files.update({"share/" + name: BIN / name for name in COMMANDS})
+    files.update({"share/" + name: UNITS / name for name in SERVICES})
+    files.update({"share/" + name: DATA / "applications" / name for name in LAUNCHERS})
+    return files
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, timeout=60, **kwargs)
+
+
+def version(value):
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", value):
+        raise ValueError("Expected a stable major.minor.patch version")
+    return tuple(map(int, value.split(".")))
+
+
+def installed(binary):
+    output = run(binary, "--version", capture_output=True, text=True).stdout.strip()
+    return version(output.removeprefix("live-dictation "))
+
+
+def fetch(endpoint, dest, private=False, limit=LIMIT):
+    accept = "application/octet-stream" if "/assets/" in endpoint else "application/vnd.github+json"
+    path = f"{REPO}/releases{endpoint}"
+    if not private:
+        result = run("curl", "-q", "-sSL", "--proto", "=https", "--max-time", "55",
+                     "--max-filesize", str(limit), "-H", f"Accept: {accept}", "-o", dest,
+                     "-w", "%{http_code}", f"https://api.github.com/{path}", capture_output=True)
+        if result.stdout == b"200":
+            return False
+        if result.stdout != b"404":
+            raise RuntimeError(f"GitHub returned HTTP {result.stdout.decode()}")
+    if not shutil.which("gh"):
+        raise RuntimeError("Private releases require gh auth login with repository access")
+    # Only the GitHub CLI handles credentials. Never use URLs from release metadata.
+    with dest.open("wb") as out:
+        run("gh", "api", "--hostname", "github.com", "-H", f"Accept: {accept}", path, stdout=out,
+            env={**os.environ, "GH_PROMPT_DISABLED": "1"})
+    if dest.stat().st_size > limit:
+        raise ValueError("Release data exceeds the size limit")
+    return True
+
+
+def latest(work):
+    path = work / "releases.json"
+    private = fetch("?per_page=100", path, limit=8 * 1024 * 1024)
+    choices = {}
+    for release in json.loads(path.read_bytes()):
+        tag = release["tag_name"]
+        if release["prerelease"] or release["draft"] or not tag.startswith("v"):
+            continue
+        try:
+            number = version(tag[1:])
+        except ValueError:
+            continue
+        choices[number] = release
+    return choices[max(choices)] if choices else None, private
+
+
+def asset_name(tag):
+    return f"live-dictation-{tag}-linux-{platform.machine()}.zip"
+
+
+def verify(archive, signers):
+    with archive.open("rb") as src:
+        run("ssh-keygen", "-Y", "verify", "-f", signers, "-I", "live-dictation",
+            "-n", archive.name, "-s", str(archive) + ".sig", stdin=src, stdout=subprocess.DEVNULL)
+
+
+def stage(work, release, private):
+    tag = release["tag_name"]
+    archive = work / asset_name(tag)
+    assets = {asset["name"]: asset for asset in release["assets"]}
+    for name, limit in [(archive.name + ".sig", 8192), (archive.name, LIMIT)]:
+        asset = assets.get(name)
+        if not asset or not 0 < asset["size"] <= limit or type(asset["id"]) is not int:
+            raise ValueError(f"Missing or invalid release asset {name}")
+        fetch(f"/assets/{asset['id']}", work / name, private, limit)
+    verify(archive, STATE / "release-signers")
+
+    files = layout()
+    with zipfile.ZipFile(archive) as bundle:
+        names = set(bundle.namelist())
+        if len(names) != len(bundle.infolist()) or sum(i.file_size for i in bundle.infolist()) > LIMIT:
+            raise ValueError("Duplicate or oversized release content")
+        for name in names - files.keys() - {"models.sha256"}:
+            if not re.fullmatch(r"plugin/(?:manifest\.json|\w+\.(?:qml|js)|i18n/[\w-]+\.json)", name):
+                raise ValueError("Unexpected file in release")
+            files[name] = PLUGIN / name.removeprefix("plugin/")
+        if bundle.read("models.sha256") != (STATE / "models.sha256").read_bytes():
+            raise ValueError("This version requires a model upgrade. Follow the source installation guide.")
+        for name, dest in files.items():
+            path = work / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(bundle.read(name))
+            path.chmod(0o755 if dest.parent == BIN else 0o644)
+    manifest = json.loads((work / "plugin/manifest.json").read_bytes())
+    if (manifest["id"] != ID or manifest["version"] != tag[1:] or
+            installed(work / "live-dictation") != version(tag[1:])):
+        raise ValueError("Release version or plugin ID mismatch")
+    run("omarchy", "plugin", "validate", work / "plugin")
+    return files
+
+
+def replace(src, dest):
+    # Stage next to each destination so rename also works across filesystems.
+    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as tmp:
+        path = Path(tmp.name)
+    try:
+        shutil.copy2(src, path)
+        path.replace(dest)
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def idle():
+    result = run(APP, "status", capture_output=True)
+    return json.loads(result.stdout)["state"] == "idle"
+
+
+def activate(reload_shell):
+    run("systemctl", "--user", "daemon-reload")
+    run("systemctl", "--user", "restart", "live-dictation.service")
+    for _ in range(50):
+        try:
+            if idle():
+                break
+        except subprocess.CalledProcessError:
+            pass
+        time.sleep(.1)
+    else:
+        raise RuntimeError("Service failed its health check")
+    if reload_shell:
+        run("omarchy", "restart", "shell")
+        run("omarchy-shell", "shell", "ping", stdout=subprocess.DEVNULL)
+
+
+def apply(work, files):
+    backups = work / "backups"
+    backups.mkdir()
+    changes = {}
+    for name, dest in files.items():
+        if dest.is_symlink() or dest.parent.is_symlink():
+            raise ValueError(f"Refusing to update a symlink at {dest}")
+        if dest.exists():
+            if (work / name).read_bytes() == dest.read_bytes():
+                continue
+            backup = backups / str(len(changes))
+            shutil.copy2(dest, backup)
+        else:
+            backup = None
+        changes[dest] = (work / name, backup)
+    reload_shell = any(PLUGIN in dest.parents for dest in changes)
+    # Holding this lock blocks new starts while allowing the final status query.
+    lock = Path(os.environ["XDG_RUNTIME_DIR"]) / "live-dictation/update.lock"
+    with lock.open("a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not idle():
+            raise RuntimeError("Finish or dismiss the current dictation first")
+        applied = []
+        try:
+            for dest, (src, _) in changes.items():
+                replace(src, dest)
+                applied.append(dest)
+            activate(reload_shell)
+        except BaseException:
+            for dest in reversed(applied):
+                backup = changes[dest][1]
+                if backup:
+                    replace(backup, dest)
+                else:
+                    dest.unlink(missing_ok=True)
+            activate(reload_shell)
+            print("Restored the previous version.", file=sys.stderr)
+            raise
+
+
+def notify(message):
+    print(message)
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", "--app-name=Live Dictation", "Live Dictation", message],
+                       timeout=10, check=False)
+
+
+def update(args, work):
+    if (STATE / "installed").read_text().strip() != "v3":
+        raise RuntimeError("Run scripts/desktop install first")
+    if args.auto:
+        if args.auto == "on":
+            AUTO.parent.mkdir(parents=True, exist_ok=True)
+            AUTO.touch()
+        else:
+            AUTO.unlink(missing_ok=True)
+        print(f"Automatic installation {args.auto}. Daily checks are managed by live-dictation-update.timer.")
+        return
+    current = installed(APP)
+    release, private = latest(work)
+    if not release or version(release["tag_name"][1:]) <= current:
+        print("No newer stable release available.")
+        return
+    tag = release["tag_name"]
+    message = f"{tag} available. Run live-dictation update to install."
+    if args.check:
+        print(message)
+        return
+    if args.scheduled and not AUTO.is_file():
+        last = STATE / "notified"
+        if not last.exists() or last.read_text() != tag:
+            notify(message)
+            last.write_text(tag)
+        return
+    if not idle():
+        print("Update deferred. Finish or dismiss the current dictation first.")
+        return
+    files = stage(work, release, private)
+    apply(work, files)
+    notify(f"Installed Live Dictation {tag}.")
+
+
+def terminate(signum, frame):
+    raise RuntimeError("Update interrupted")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--auto", choices=["on", "off"])
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--scheduled", action="store_true")
+    args = parser.parse_args()
+    os.umask(0o077)
+    signal.signal(signal.SIGTERM, terminate)
+    # Source installs and removal also lock this directory.
+    lock = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with tempfile.TemporaryDirectory(dir=STATE) as work:
+            update(args, Path(work))
+    finally:
+        os.close(lock)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError,
+            zipfile.BadZipFile) as error:
+        sys.exit(f"Update failed. {error}")

@@ -4,13 +4,13 @@ You can build and test the Rust service on Linux without installing the desktop 
 
 ## Build and test
 
-Use current stable Rust with Cargo, rustfmt and Clippy, a system linker, Git, Bash, GNU coreutils, gzip and Python 3. From the repository root run
+Use current stable Rust with Cargo, rustfmt and Clippy, a system linker, Git, Bash, GNU coreutils, gzip, OpenSSH and Python 3. From the repository root run
 
 ```sh
 scripts/test
 ```
 
-This fetches pinned Rust sources into `.deps/`, checks formatting and lint, builds in release mode and runs unit, model setup and isolated service checks. On Omarchy it also runs the offscreen overlay preview. Without `SAMPLES`, tests that require speech recordings are skipped. For a focused Rust test after setup, use `cargo test --locked --release engine::`.
+This fetches pinned Rust sources into `.deps/`, checks formatting and lint, builds in release mode and runs unit, model setup, signed update and isolated service checks. On Omarchy it also runs the offscreen overlay preview. Without `SAMPLES`, tests that require speech recordings are skipped. For a focused Rust test after setup, use `cargo test --locked --release engine::`.
 
 ## Exercise real speech
 
