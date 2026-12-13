@@ -89,7 +89,10 @@ def latest(work):
             number = version(tag[1:])
         except ValueError:
             continue
-        choices[number] = release
+        # Source-only releases and builds for other architectures are not installable.
+        name = asset_name(tag)
+        if {name, name + ".sig"}.issubset(asset["name"] for asset in release["assets"]):
+            choices[number] = release
     return choices[max(choices)] if choices else None, private
 
 

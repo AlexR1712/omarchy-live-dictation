@@ -30,6 +30,12 @@ target/release/live-dictation transcribe "$SAMPLES/en.wav" --json
 
 The service tests use a fake recorder and delivery commands. File transcription prints the transcript to stdout. Use public fixtures or invented text for logs, screenshots and bug reports. Keep recordings, weights and local state outside the repository.
 
+## Dependency updates
+
+Dependabot checks Cargo and GitHub Actions weekly. Review updates and their upstream notices before merging. After a lockfile change, run `scripts/notices > THIRD-PARTY-NOTICES.txt` and review the diff. If CI finds stale notices on a pull request, it provides a proposed replacement in the `proposed-notices` artifact. Pull request jobs have read-only repository access.
+
+Update tinyasr and tinylid manually. The manifests under `crates/` mirror their upstream Cargo.toml files with a single added library path so dependency tools can resolve the graph before setup. Keep them aligned with the commits and source digests in `scripts/sources`, the downloads in `scripts/models` and the [model notes](docs/models.md).
+
 ## Check desktop behavior
 
 On Omarchy, choose the checks relevant to your change. Run these from the same checkout after the release build. Install desktop-file-utils for launcher validation.

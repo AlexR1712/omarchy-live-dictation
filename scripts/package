@@ -2,7 +2,7 @@
 # Build and sign a local desktop release. Never uploads files or creates tags.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $# == 1 ]] || { echo 'Usage: scripts/package PATH_TO_SIGNING_KEY' >&2; exit 2; }
+[[ $# == 1 ]] || { echo 'Usage: scripts/package PATH_TO_SIGNING_KEY|--unsigned' >&2; exit 2; }
 scripts/sources
 cargo build --release --locked
 python3 -I - "$1" <<'PY'
@@ -25,6 +25,9 @@ with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
         for path in sorted(Path().glob(pattern)):
             bundle.write(path)
 Path(str(archive) + ".sig").unlink(missing_ok=True)
+if sys.argv[1] == "--unsigned":
+    print(f"Built {archive} for separate signing")
+    sys.exit(0)
 updater["run"]("ssh-keygen", "-Y", "sign", "-f", sys.argv[1], "-n", archive.name, archive)
 updater["verify"](archive, "share/release-signers")
 print(f"Verified {archive} and {archive}.sig")

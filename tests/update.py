@@ -118,6 +118,20 @@ fi""")
         self.cli("--auto", "off")
         self.assertFalse(self.auto.exists())
 
+    def test_skip_incomplete_or_incompatible_releases(self):
+        path = self.home / "releases.json"
+        releases = json.loads(path.read_text())
+        # Higher stable tags with no assets, a missing signature or a different CPU.
+        for i, names in enumerate([[], [self.u["asset_name"]("v1.0.1")],
+                                   ["live-dictation-v1.0.2-linux-other.zip",
+                                    "live-dictation-v1.0.2-linux-other.zip.sig"]]):
+            releases.append(dict(tag_name=f"v1.0.{i}", draft=False, prerelease=False,
+                                 assets=[dict(name=name) for name in names]))
+        path.write_text(json.dumps(releases))
+        self.assertIn("v0.1.0 available", self.cli("--check"))
+        path.write_text(json.dumps(releases[-3:]))
+        self.assertIn("No newer", self.cli("--check"))
+
     def test_active_and_pending_sessions(self):
         self.cli("--auto", "on")
         for state in ("starting", "listening", "finalizing", "completed", "error"):

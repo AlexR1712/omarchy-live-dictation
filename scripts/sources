@@ -3,10 +3,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .deps
+mode=${1:-}
 fetch() {
-    local repo=$1 rev=$2 dir=".deps/$1"
+    local repo=$1 rev=$2 digest=$3 dir=".deps/$1"
+    if [[ $mode == --revisions ]]; then printf '%s %s\n' "$repo" "$rev"; fi
     if [[ -e $dir ]]; then
-        if [[ $(git -C "$dir" rev-parse HEAD) == "$rev" ]] &&
+        # The corresponding-source tarball contains just the pinned files, without Git metadata.
+        if [[ ! -e $dir/.git && ! -L $dir ]] &&
+            [[ -z $(find "$dir" ! -type d ! -type f -print -quit) ]] &&
+            [[ $(cd "$dir" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum) == "$digest  -" ]]; then
+            return
+        fi
+        if [[ -d $dir/.git && $(git -C "$dir" rev-parse HEAD) == "$rev" ]] &&
             git -C "$dir" diff --quiet HEAD &&
             [[ -z $(git -C "$dir" ls-files --others) ]]; then
             return
@@ -23,5 +31,12 @@ fetch() {
     git -C "$temp" checkout -q --detach "$rev"
     mv -T "$temp" "$dir"
 }
-fetch tinyasr 70ba462fabf7683f1da0252f8223a94396aca4f6
-fetch tinylid 64739ceb84a49d2b57bf2b017ac5a70cb6659a4f
+check_manifest() {
+    # Dependabot needs the manifests before the sparse checkouts exist.
+    sed "/^\[lib\]$/a path = \"../../.deps/$1/src/lib.rs\"" ".deps/$1/Cargo.toml" |
+        diff -u "crates/$1/Cargo.toml" - >&2
+}
+fetch tinyasr 70ba462fabf7683f1da0252f8223a94396aca4f6 790e04f1e523991db57b30c1fd5e54dc411c484a8e087b4e71e91b949ed15c44
+fetch tinylid 64739ceb84a49d2b57bf2b017ac5a70cb6659a4f 2cca0b40356c5fe566229c9f7096cdc09d4ede212b71118b0bf6b120a42fc68f
+check_manifest tinyasr
+check_manifest tinylid

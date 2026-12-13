@@ -2,7 +2,6 @@
 # Regenerate the notices for this lockfile, including build and target-specific crates.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-scripts/sources
 python3 -I - <<'PY'
 import json
 from pathlib import Path
@@ -11,6 +10,7 @@ import subprocess
 def output(*args):
     return subprocess.check_output(args, text=True).strip()
 
+revisions = dict(line.split() for line in output("scripts/sources", "--revisions").splitlines())
 packages = json.loads(output("cargo", "metadata", "--locked", "--format-version", "1"))["packages"]
 packages.sort(key=lambda p: (p["name"], p["version"]))
 groups = {}
@@ -24,10 +24,11 @@ for p in packages:
     root = Path(p["manifest_path"]).parent
     if root == Path.cwd():
         continue
-    if name in ("tinyasr", "tinylid") and root == Path.cwd() / ".deps" / name:
-        if p["license"] != "GPL-3.0-or-later" or (root / "LICENSE").read_bytes() != Path("LICENSE").read_bytes():
+    if name in revisions and root == Path.cwd() / "crates" / name:
+        upstream = Path(".deps") / name
+        if p["license"] != "GPL-3.0-or-later" or (upstream / "LICENSE").read_bytes() != Path("LICENSE").read_bytes():
             raise SystemExit(f"Review the GPL terms for {name}")
-        rev = output("git", "-C", str(root), "rev-parse", "HEAD")
+        rev = revisions[name]
         print(f'{name} {p["version"]}  https://github.com/dkaraush/{name}/tree/{rev}')
         continue
 

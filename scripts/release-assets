@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Build the unsigned desktop ZIP from the corresponding-source archive itself.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tag=${1:-}
+if [[ $# != 1 || ! $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    echo 'Usage: scripts/release-assets vMAJOR.MINOR.PATCH' >&2
+    exit 2
+fi
+git diff --quiet HEAD -- || { echo 'Commit tracked changes before packaging.' >&2; exit 1; }
+scripts/sources
+version=$(cargo metadata --format-version 1 --no-deps --locked | jq -er '.packages[] | select(.name == "live-dictation") | .version')
+if [[ v$version != "$tag" || $(jq -r .version plugin/manifest.json) != "$version" ]]; then
+    echo 'Tag, Cargo and plugin versions must agree.' >&2
+    exit 1
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+out=$PWD/target/release-assets
+name=live-dictation-$tag
+root=$work/$name
+mkdir -p "$root"/{.cargo,.deps,rust-notices}
+git archive HEAD -- . ':!docs/demo.*' ':!docs/overlay.png' ':!docs/social-preview.png' | tar -xC "$root"
+for repo in tinyasr tinylid; do
+    mkdir "$root/.deps/$repo"
+    cp -R ".deps/$repo"/{Cargo.toml,LICENSE,README.md,src} "$root/.deps/$repo/"
+done
+rustc -Vv > "$root/rust-notices/compiler.txt"
+docs=$(rustc --print sysroot)/share/doc/rust
+cp -R "$docs/COPYRIGHT-library.html" "$docs/licenses" "$root/rust-notices/"
+(
+    cd "$root"
+    scripts/sources
+    cargo vendor --locked --versioned-dirs vendor > .cargo/config.toml
+)
+source_archive=$name-source.tar.gz
+tar -czf "$work/$source_archive" -C "$work" "$name"
+mkdir "$work/build"
+tar -xzf "$work/$source_archive" -C "$work/build"
+(
+    cd "$work/build/$name"
+    export CARGO_NET_OFFLINE=true CARGO_HOME="$work/cargo" CARGO_TARGET_DIR="$PWD/target"
+    scripts/notices | diff -u THIRD-PARTY-NOTICES.txt -
+    scripts/package --unsigned
+    target/release/live-dictation license > "$work/notices"
+    grep -q 'GPL-3.0-or-later' "$work/notices"
+    archive=$name-linux-$(uname -m).zip
+    test -s "target/$archive"
+    mkdir -p "$out"
+    cp "target/$archive" "$work/$source_archive" "$out/"
+    echo "Built $archive and $source_archive in $out"
+)

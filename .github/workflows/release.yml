@@ -1,0 +1,93 @@
+name: Release
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/test.yml
+
+  build:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build Linux x86_64 from the complete source archive
+        run: |
+          test "$(uname -m)" = x86_64
+          rustup toolchain install stable --profile minimal --component rust-docs
+          rustup default stable
+          scripts/release-assets "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: |
+            target/release-assets/live-dictation-${{ github.ref_name }}-linux-x86_64.zip
+            target/release-assets/live-dictation-${{ github.ref_name }}-source.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [build, test]
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+      - name: Check tag and fetch the pinned public signer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .merge_base_commit.sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/contents/share/release-signers?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/signers"
+      - name: Sign and verify the ZIP and checksums
+        env:
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          : "${SIGNING_KEY:?Missing release environment signing key}"
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/signing-key.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          unset SIGNING_KEY
+          name=live-dictation-$GITHUB_REF_NAME
+          zip=$name-linux-x86_64.zip
+          sha256sum "$zip" "$name-source.tar.gz" > SHA256SUMS
+          for file in "$zip" SHA256SUMS; do
+            ssh-keygen -Y sign -f "$key" -n "$file" "$file"
+            ssh-keygen -Y verify -f "$RUNNER_TEMP/signers" -I live-dictation \
+              -n "$file" -s "$file.sig" < "$file"
+          done
+      - name: Publish verified assets together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name=live-dictation-$GITHUB_REF_NAME
+          zip=$name-linux-x86_64.zip
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Live Dictation $GITHUB_REF_NAME" --generate-notes \
+            --notes "Linux x86_64 signed desktop update. Use live-dictation update on an existing installation. For a new installation or to rebuild offline, download $name-source.tar.gz and follow the included README. Speech models are a separate download." \
+            "$zip" "$zip.sig" "$name-source.tar.gz" SHA256SUMS SHA256SUMS.sig

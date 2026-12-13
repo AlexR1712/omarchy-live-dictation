@@ -45,6 +45,9 @@ the weights are tracked here.
 
 Use a fresh checkout. [Cargo.lock](../Cargo.lock) pins registry dependencies,
 but the two local path dependencies rely on the commits in `scripts/sources`.
+The manifests in `crates/` point to the downloaded Rust files. Setup checks
+the manifests against upstream and checks the SHA-256 digest of each unpacked
+source tree when using a release archive without Git metadata.
 The following commands show the actual revisions and the declared terms
 of each package resolved for a native build. For a cross-build, substitute
 the target triple for `$host`.
@@ -67,7 +70,7 @@ pin the compiler, system tools or desktop.
 
 - **Source release.** Include the [project license](../LICENSE) and
   [third-party notices](../THIRD-PARTY-NOTICES.txt). Keep model
-  files, dependency checkouts and downloaded recordings out of the source archive.
+  files, Git metadata and downloaded recordings out of the source archive.
 - **Binary release.** Check [GPLv3 sections 1 and 4–6](https://github.com/dkaraush/tinyasr/blob/70ba462fabf7683f1da0252f8223a94396aca4f6/LICENSE)
   for the release method. Prepare the corresponding source, including the
   matching dependency sources and build and installation scripts. Collect

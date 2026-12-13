@@ -35,6 +35,8 @@ scripts/models
 scripts/desktop install
 ```
 
+For a specific version, extract the `live-dictation-vX.Y.Z-source.tar.gz` asset from [Releases](https://github.com/AlexR1712/omarchy-live-dictation/releases) and run the last two commands in its top-level directory. This archive includes the Rust dependencies for an offline `cargo build --release --frozen`. Model setup needs a separate download on first use.
+
 Already have a checkout? Run the last two commands from its root. Setup downloads about 36 MiB of [compressed models](docs/models.md), fetches pinned Rust sources and builds the app. Installation adds two launchers, a Quickshell plugin and a systemd user service. It leaves the current dictation backend selected. No root access is needed.
 
 To check the installed overlay without recording, run
