@@ -122,7 +122,7 @@ class Service(unittest.TestCase):
     @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
     def test_long_recording_pastes_only_on_stop(self):
         self.long_recording()
-        # Feed 400 ms chunks at 4x for speech and 16x for silence to avoid
+        # Feed 400 ms chunks at 1x for speech and 4x for silence to avoid
         # flooding the bounded live queue. Keep stdout open until stopped.
         self.stub("pw-record", dedent("""\
             echo $$ > pid
@@ -132,7 +132,7 @@ class Service(unittest.TestCase):
                 while pcm := wav.readframes(6400):
                     sys.stdout.buffer.write(pcm)
                     sys.stdout.buffer.flush()
-                    time.sleep(.1 if any(pcm) else .025)
+                    time.sleep(.4 if any(pcm) else .1)
             pathlib.Path('sent').touch()
             time.sleep(25)
             PY"""))
@@ -141,7 +141,7 @@ class Service(unittest.TestCase):
         session = self.until("listening")["session"]
         sent = self.root / "sent"
         pid = (self.root / "pid").read_text().strip()
-        self.wait(lambda: sent.exists() or not Path(f"/proc/{pid}").exists(), timeout=30)
+        self.wait(lambda: sent.exists() or not Path(f"/proc/{pid}").exists(), timeout=90)
         current = self.status()
         self.assertEqual(current["state"], "listening", current)
         self.assertTrue(sent.exists())
