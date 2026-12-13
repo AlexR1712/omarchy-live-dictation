@@ -2,6 +2,8 @@
 
 Dictate into the app that already has keyboard focus. A small overlay shows the words as you speak. Stop to paste the final text, or review it first. Recognition runs locally on the CPU.
 
+**Four languages in 44.5 MiB on disk.** That includes the app, the Omarchy overlay and all three models. The models alone take 41.5 MiB, about **71% less storage** than the Whisper Base English model in Omarchy’s default Voxtype setup. [See the model comparison and RAM measurements](docs/validation.md#resource-footprint).
+
 [Install](#install) · [Upgrade](#upgrade) · [Uninstall](#uninstall) · [Contribute](CONTRIBUTING.md)
 
 ![Compact Live Dictation overlay with sample English text, a voice meter and automatic language detection](docs/overlay.png)
@@ -23,7 +25,7 @@ scripts/models
 scripts/desktop install
 ```
 
-Already have a checkout? Run the last two commands from its root. Setup downloads about 36 MiB of [verified models](docs/models.md), fetches pinned Rust sources and builds the app. Installation adds two launchers, a Quickshell plugin and a systemd user service. It leaves the current dictation backend selected. No root access is needed.
+Already have a checkout? Run the last two commands from its root. Setup downloads about 36 MiB of [compressed models](docs/models.md), fetches pinned Rust sources and builds the app. Installation adds two launchers, a Quickshell plugin and a systemd user service. It leaves the current dictation backend selected. No root access is needed.
 
 To check the installed overlay without recording, run
 

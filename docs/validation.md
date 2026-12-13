@@ -37,6 +37,51 @@ The Wayland check briefly shows an overlay. Keep the focused window and monitor 
 - In isolated headless Sway, a real Wayland clipboard and a disposable foot terminal received exactly the final transcript. The test adapts Hyprland's active-window query and universal paste to Sway and wtype. It does not execute the live desktop's Hyprland key dispatch.
 - Local install and upgrade passed. The isolated desktop check covered cancellation, keeping and purging models, offline removal, restoring the previous backend, clearing a previously unset selection and preserving a replacement backend. It checked that a symlinked model directory prevents purge and that unrelated files survive.
 
+## Resource footprint
+
+The x86-64 release at `29ec507` used **44.5 MiB on disk** including its four-language model pack. The installed files totaled 46,656,589 bytes. The Rust executable accounted for 2.9 MiB. The rest of the application includes the Quickshell plugin, translations, desktop entries, helpers, systemd units and installation metadata. The count excludes shared system dependencies, user preferences, source checkout, compiler and build cache. It measures file lengths, which can differ from filesystem block usage.
+
+### Model storage comparison
+
+| Dictation setup | Model files | Size on disk |
+| --- | --- | ---: |
+| **Live Dictation** | [Recognition, voice activity and language detection](models.md#sources-and-notices) for English, Spanish, Italian and Portuguese | **41.5 MiB** |
+| [Voxtype on Omarchy 4.6.1](https://github.com/omacom/omarchy/blob/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c/default/voxtype/config.toml#L37-L46) | Default [Whisper Base English](https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.en.bin) | 141.1 MiB |
+| [Hex](https://github.com/anomalyco/hex/tree/052ae25d9447cf07989c53bf9e3c34b4c981383b#speech-models) | [Parakeet v3 Q8_0](https://github.com/anomalyco/hex/blob/052ae25d9447cf07989c53bf9e3c34b4c981383b/src/transcription/artifacts.rs#L39-L45), a multilingual option | 705.3 MiB |
+
+Live Dictation’s three files total 43,566,415 bytes. That saves about 71% against the 147,964,211-byte Whisper file and 94% against the 739,508,576-byte Parakeet file. The comparison covers model storage only. Language coverage and quantization vary. Smaller options exist, including [Whisper Tiny Q5_1](https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin) at 30.7 MiB. These sizes do not establish relative accuracy, speed or RAM use.
+
+### Memory and idle CPU
+
+| Live Dictation workload | Measurement |
+| --- | ---: |
+| Idle service with Auto models loaded | 89.1 MiB RSS |
+| Idle service and overlay watcher together, shared pages apportioned | 86.7 MiB PSS |
+| Service peak while dictating the 8.4-second Spanish fixture via PipeWire | 128.3 MiB RSS |
+
+The idle processes accumulated no additional user or system CPU ticks during a 60-second sample at 100 ticks per second. The daily update timer starts a separate process only when due. The overlay runs in the shared Omarchy shell, whose memory is excluded along with PipeWire and the recorder. RSS counts resident pages in full. PSS divides shared pages among the processes using them, so the combined PSS can be lower than the service RSS alone.
+
+To repeat the idle check with the installed service and watcher, wait for model loading to finish and leave dictation idle. The following commands read only file sizes and process counters.
+
+```sh
+models=${LIVE_DICTATION_MODELS:-${XDG_DATA_HOME:-$HOME/.local/share}/live-dictation/models}
+wc -c "$models"/{asr,vad,lid}.bin
+wc -c "$HOME/.local/bin/live-dictation"
+getconf CLK_TCK
+sample_dictation() {
+    for pid in $(pgrep -x live-dictation); do
+        echo "PID $pid"
+        grep -E '^(Rss|Pss):' "/proc/$pid/smaps_rollup"
+        awk '{print "CPU ticks", $14 + $15}' "/proc/$pid/stat"
+    done
+}
+sample_dictation
+sleep 60
+sample_dictation
+```
+
+For the active measurement, a fresh service ran [the isolated PipeWire fixture](../tests/pipewire). Sampling `VmRSS` every 100 ms during playback and checking `VmHWM` in `/proc/$server/status` after completion both yielded 131,360 KiB. The [longer runs](#long-sessions) below cover silence and repeated speech.
+
 ## Visual regression checks
 
 The offscreen gallery covers 26 states and edge cases including silence, manual language, mixed-direction text, a missing paste destination, recovered text, failed delivery and service disconnect. At standard spacing the Stop button previously moved 64 logical pixels to the right on the first word. It now stays at the same coordinates. The Cancel target also stayed fixed across startup, capture and finalization. Checked the 320-pixel Spanish and Arabic layouts and a 296 × 400 layout with a 24-pixel base font and reduced motion. The installed preview stayed on the focused monitor without stealing focus. See [reproduction commands](visual-design.md#reproduce-the-visual-checks).
