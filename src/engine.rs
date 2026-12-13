@@ -1,7 +1,7 @@
 //! Synchronous, single-session inference. Run on the recognition worker.
 use anyhow::{Context, Result, anyhow, ensure};
 use sha2::{Digest, Sha256};
-use std::{fs::File, io::Read, path::Path};
+use std::{fmt::Write, fs::File, io::Read, path::Path};
 use tinyasr::{Event, Session, Vad, VadState, Word};
 
 const RATE: usize = tinyasr::SAMPLE_RATE as usize;
@@ -26,8 +26,12 @@ fn read_model(dir: &Path, name: &str) -> Result<Vec<u8>> {
     File::open(path)
         .and_then(|f| f.take(48 * 1024 * 1024).read_to_end(&mut data))
         .with_context(|| format!("Cannot read {name}. Run model setup."))?;
+    let mut checksum = String::with_capacity(64);
+    for byte in Sha256::digest(&data) {
+        write!(checksum, "{byte:02x}")?;
+    }
     ensure!(
-        format!("{:x}", Sha256::digest(&data)) == digest,
+        checksum == digest,
         "Invalid {name} checksum. Run model setup."
     );
     Ok(data)
