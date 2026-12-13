@@ -19,5 +19,11 @@
   "start": "Repetir",
   "auto": "Auto",
   "detected": "Auto · %1",
-  "stopPaste": "Parar e colar"
+  "stopPaste": "Parar e colar",
+  "review": "Rever",
+  "empty": "Sem fala",
+  "problem.focus": "A janela ativa mudou. Volte à janela anterior ou use Copiar.",
+  "problem.mic": "Microfone desligado. Verifique o PipeWire e a entrada de áudio.",
+  "problem.audio": "Sem receber áudio há 5 segundos. Reveja o texto recuperado.",
+  "problem.paste": "Não foi possível colar. Texto copiado para a área de transferência."
 }

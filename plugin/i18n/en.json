@@ -19,5 +19,11 @@
   "start": "Retry",
   "auto": "Auto",
   "detected": "Auto · %1",
-  "stopPaste": "Stop and paste"
+  "stopPaste": "Stop and paste",
+  "review": "Review",
+  "empty": "No speech",
+  "problem.focus": "Focus changed. Return to the original window or use Copy.",
+  "problem.mic": "Microphone disconnected. Check PipeWire and the default input.",
+  "problem.audio": "No audio received for 5 seconds. Review the recovered text.",
+  "problem.paste": "Paste failed. Text copied to clipboard."
 }

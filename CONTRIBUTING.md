@@ -35,6 +35,7 @@ On Omarchy, choose the checks relevant to your change. Run these from the same c
 | Command | Coverage |
 | --- | --- |
 | `LANGUAGE_CODE=es plugin/tests/preview "$work/preview.png"` | Render sample text offscreen |
+| `plugin/tests/preview --gallery "$work/gallery"` | Check and render all [overlay states](docs/visual-design.md) |
 | `tests/desktop` | Install, upgrade, select and remove in a temporary home |
 | `tests/pipewire "$SAMPLES/es.wav"` | Route a fixture between temporary PipeWire nodes without the hardware microphone |
 | `tests/clipboard "$SAMPLES/en.wav"` | Deliver to a disposable terminal inside headless Sway |

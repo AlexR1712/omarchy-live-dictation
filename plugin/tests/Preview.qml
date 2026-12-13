@@ -77,11 +77,16 @@ ShellRoot {
         close.clicked()
         root.check(!primary.visible && card.lastRequest === "cancel", "cancel during refinement")
         card.frame = root.snapshot("completed", "Words")
+        const copy = root.find(card, "copyAction")
+        copy.clicked()
+        root.check(copy.visible && card.lastRequest === "copy", "copy with a destination")
         primary.clicked()
         root.check(primary.visible && card.lastRequest === "paste", "explicit paste")
         card.frame = Object.assign(root.snapshot("completed", "Words"), { canPaste: false })
         primary.clicked()
-        root.check(card.lastRequest === "copy", "copy without a destination")
+        root.check(!copy.visible && card.lastRequest === "copy", "single copy without a destination")
+        card.frame = {state: "disconnected"}
+        root.check(!primary.visible && !copy.visible && close.visible, "disconnected actions")
         card.frame = Object.assign(root.snapshot("error"), { error: markup })
         primary.clicked()
         root.check(words.text === markup && card.lastRequest === "start", "error and retry")
@@ -90,7 +95,8 @@ ShellRoot {
 
         const phase = Quickshell.env("PHASE") || "listening"
         const text = Quickshell.env("WORDS") || "Nos vemos mañana a las nueve en la plaza. Llevaré café para todos."
-        card.frame = root.snapshot(phase, Quickshell.env("EMPTY") ? "" : text)
+        card.frame = phase === "disconnected" ? { state: phase }
+          : root.snapshot(phase, Quickshell.env("EMPTY") ? "" : text)
         root.find(card, "voiceHistory").history = [0.05, 0.12, 0.31, 0.73, 0.56, 0.17, 0.1, 0.35, 0.8, 0.5, 0.45, 0.3, 0.13, 0.24, 0.59, 0.31, 0.13]
       } else {
         stop()

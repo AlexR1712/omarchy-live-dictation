@@ -32,7 +32,7 @@ Item {
   function close() {
     previewTimeout.stop()
     opened = false
-    if (card.opacity === 0) card.frame = null
+    card.frame = null
   }
 
   // Exercise the installed overlay without opening the microphone. Real
@@ -106,30 +106,32 @@ Item {
 
   OverlayWindow {
     id: window
-    shown: root.opened || card.opacity > 0
+    shown: root.opened
     shownKeyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "live-dictation"
-    // Region.item does not track a transform-only scale animation.
+    // Hyprland reports reserved edges in logical pixels, in screen order.
+    readonly property var reserved: targetMonitor?.lastIpcObject?.reserved ?? [0, 0, 0, 0]
     mask: Region {
       id: footprint
-      width: card.shown ? Math.round(card.width * card.scale) : 0
-      height: card.shown ? Math.round(card.height * card.scale) : 0
-      x: card.x + (card.width - width) / 2
-      y: card.y + card.height - height
+      x: card.x
+      y: card.y
+      width: card.shown ? card.width : 0
+      height: card.shown ? card.height : 0
       radius: card.radius
     }
     BackgroundEffect.blurRegion: card.frosted ? footprint : null
 
     DictationCard {
       id: card
-      anchors.horizontalCenter: parent.horizontalCenter
+      readonly property real freeWidth: parent.width - window.reserved[0] - window.reserved[2]
+      x: window.reserved[0] + Math.round((freeWidth - width) / 2)
       anchors.bottom: parent.bottom
-      anchors.bottomMargin: Math.min(parent.height / 8, bottomGap)
-      width: Math.max(1, Math.min(implicitWidth, parent.width - 24))
+      anchors.bottomMargin: Math.max(window.reserved[3] + gap(14), Math.min(parent.height / 8, bottomGap))
+      availableHeight: parent.height - anchors.bottomMargin - window.reserved[1] - gap(12)
+      width: Math.max(1, Math.min(implicitWidth, freeWidth - 24))
       shown: root.opened && window.contentRevealed
       busy: action.running
       blurAvailable: blur.available
-      onOpacityChanged: if (!root.opened && opacity === 0) frame = null
       onRequest: command => {
         if (!shown || busy) return
         if (card.frame?.preview || root.session < 0) root.close()

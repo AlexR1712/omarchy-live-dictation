@@ -9,7 +9,6 @@ Item {
   required property real level
 
   readonly property bool listening: phase === "listening" && shown
-  readonly property bool working: phase === "starting" || phase === "finalizing"
   readonly property real beat: listening && !Style.reduceMotion ? clock.elapsedTime : 0
   property real amplitude: listening ? level : 0
   Behavior on amplitude { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
@@ -34,7 +33,7 @@ Item {
       for (let i = 0; i < n; ++i) {
         const angle = 2 * Math.PI * i / n
         const wave = Math.sin(angle * 3 + t * 2) + 0.55 * Math.cos(angle * 5 - t)
-        const r = size * (0.706 + 0.14 * a + (0.03 + 0.07 * a) * wave)
+        const r = size * (0.775 + 0.15 * a + (0.03 + 0.07 * a) * wave)
         points.push({ x: size + r * Math.cos(angle), y: size + r * Math.sin(angle) })
       }
       ctx.beginPath()
@@ -57,24 +56,17 @@ Item {
 
   Rectangle {
     anchors.centerIn: parent
-    width: Math.round(parent.width * 0.59)
+    width: Math.round(parent.width * 0.74)
     height: width
     radius: width / 2
     color: root.listening ? root.accent : Util.alpha(root.accent, 0.16)
     Text {
       anchors.centerIn: parent
       textFormat: Text.PlainText
-      text: root.working ? "󰝲" : root.listening ? "󰍬" : root.phase === "completed" ? "󰄬" : "󰀦"
+      text: root.phase === "completed" ? "󰄬" : root.phase === "error" || root.phase === "disconnected" ? "󰀦" : "󰍬"
       color: root.listening ? (Util.luminance(root.accent) > 0.18 ? "black" : "white") : root.accent
       font.family: Style.font.family
-      font.pixelSize: Style.font.iconLarge
-      RotationAnimation on rotation {
-        from: 0
-        to: 360
-        duration: Style.duration(900)
-        loops: Animation.Infinite
-        running: root.shown && root.working && !Style.reduceMotion
-      }
+      font.pixelSize: Math.round(root.width * 0.48)
     }
   }
 }

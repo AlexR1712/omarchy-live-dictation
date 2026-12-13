@@ -20,4 +20,5 @@ tests/models.sh
 python3 tests/service.py
 if command -v omarchy >/dev/null; then
     plugin/tests/preview
+    LANGUAGE_CODE=es CARD_WIDTH=320 plugin/tests/preview --check-layout
 fi

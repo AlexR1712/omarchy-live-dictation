@@ -26,9 +26,9 @@ fi
     fail 'No local Live Dictation installation found.'
 
 if (( $# == 0 )); then
-    keep='Uninstall and keep models and preferences'
-    erase='Uninstall and delete models and preferences'
-    choice=$(gum choose --header="Uninstall Live Dictation from this account?" \
+    keep='Remove app only'
+    erase='Remove app, models & settings'
+    choice=$(gum choose --header=$'Uninstall Live Dictation?\n' \
         --selected=Cancel Cancel "$keep" "$erase") || exit 130
     case "$choice" in
         "$keep") ;;

@@ -13,14 +13,27 @@ done
 ln -s "$plugin" "$work/shell/Dictation"
 ln -s "${THEME:-$HOME/.local/state/omarchy/current/theme}" "$work/.local/state/omarchy/current/theme"
 echo "${LANGUAGE_CODE:-en}" > "$work/.config/omarchy/language"
-cp "$plugin/tests/Preview.qml" "$work/shell/shell.qml"
-export HOME="$work" XDG_CONFIG_HOME="$work/.config"
-export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE=
+unset GALLERY_PATH
 export PREVIEW_PATH="$work/shot.png"
-if ! timeout 12 quickshell -p "$work/shell" --no-color >"$work/log" 2>&1 </dev/null ||
+if [[ ${1:-} == --check-layout ]]; then
+  set -- --gallery "$work/frames"
+fi
+if [[ ${1:-} == --gallery ]]; then
+  mkdir -p "${2:?Provide an output directory}"
+  GALLERY_PATH=$(realpath "$2")
+  export GALLERY_PATH PREVIEW_PATH="$GALLERY_PATH/01-start.png"
+  cp "$plugin/tests/Gallery.qml" "$work/shell/shell.qml"
+  shift 2
+else
+  cp "$plugin/tests/Preview.qml" "$work/shell/shell.qml"
+fi
+export XDG_STATE_HOME="$work/.local/state" HOME="$work" XDG_CONFIG_HOME="$work/.config"
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE=
+if ! timeout 25 quickshell -p "$work/shell" --no-color >"$work/log" 2>&1 </dev/null ||
     grep -E 'TEST_FAIL|ERROR|WARN.*(Dictation|shell.qml)' "$work/log" || ! test -s "$PREVIEW_PATH"; then
   cat "$work/log" >&2
   exit 1
 fi
+if [[ -n ${GALLERY_PATH:-} ]]; then grep GEOMETRY "$work/log"; fi
 if [[ -n ${1:-} ]]; then cp "$PREVIEW_PATH" "$1"; fi
 echo "Live Dictation preview passed."

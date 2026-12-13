@@ -19,5 +19,11 @@
   "start": "Riprova",
   "auto": "Auto",
   "detected": "Auto · %1",
-  "stopPaste": "Ferma e incolla"
+  "stopPaste": "Ferma e incolla",
+  "review": "Rivedi",
+  "empty": "Nessuna voce",
+  "problem.focus": "La finestra attiva è cambiata. Torna alla precedente o usa Copia.",
+  "problem.mic": "Microfono scollegato. Controlla PipeWire e l’ingresso audio.",
+  "problem.audio": "Nessun audio da 5 secondi. Controlla il testo recuperato.",
+  "problem.paste": "Impossibile incollare. Testo copiato negli appunti."
 }

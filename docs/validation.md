@@ -37,6 +37,10 @@ The Wayland check briefly shows an overlay. Keep the focused window and monitor 
 - In isolated headless Sway, a real Wayland clipboard and a disposable foot terminal received exactly the final transcript. The test adapts Hyprland's active-window query and universal paste to Sway and wtype. It does not execute the live desktop's Hyprland key dispatch.
 - Local install and upgrade passed. The isolated desktop check covered cancellation, keeping and purging models, offline removal, restoring the previous backend, clearing a previously unset selection and preserving a replacement backend. It checked that a symlinked model directory prevents purge and that unrelated files survive.
 
+## Visual regression checks
+
+The offscreen gallery covers 26 states and edge cases including silence, manual language, mixed-direction text, a missing paste destination, recovered text, failed delivery and service disconnect. At standard spacing the Stop button previously moved 64 logical pixels to the right on the first word. It now stays at the same coordinates. The Cancel target also stayed fixed across startup, capture and finalization. Checked the 320-pixel Spanish and Arabic layouts and a 296 × 400 layout with a 24-pixel base font and reduced motion. The installed preview stayed on the focused monitor without stealing focus. See [reproduction commands](visual-design.md#reproduce-the-visual-checks).
+
 ## Long sessions
 
 - The fixture suite places 120 seconds of silence between Spanish and English clips. The resulting 134.94 seconds are tested both as a file and through an accelerated simulated recorder. The session stays active until Stop and pastes both phrases exactly once. A manual English test offsets the clip to cross the 30-second decoder boundary mid-sentence.

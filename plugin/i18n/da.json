@@ -19,5 +19,11 @@
   "start": "Prøv igen",
   "auto": "Auto",
   "detected": "Auto · %1",
-  "stopPaste": "Stop og indsæt"
+  "stopPaste": "Stop og indsæt",
+  "review": "Gennemse",
+  "empty": "Ingen tale",
+  "problem.focus": "Fokus er ændret. Gå tilbage til det oprindelige vindue, eller brug Kopiér.",
+  "problem.mic": "Mikrofonen blev afbrudt. Kontrollér PipeWire og standardindgangen.",
+  "problem.audio": "Ingen lyd modtaget i 5 sekunder. Gennemgå den gendannede tekst.",
+  "problem.paste": "Kunne ikke indsætte. Teksten er kopieret til udklipsholderen."
 }
