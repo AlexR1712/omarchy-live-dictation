@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if ! cargo --version >/dev/null 2>&1 && [[ -x $HOME/.cargo/bin/cargo ]]; then
+    export PATH="$HOME/.cargo/bin:$PATH"
+fi
+scripts/sources
+cargo fmt --check
+cargo clippy --locked --all-targets --no-deps -- -D warnings
+cargo test --locked --release
+cargo build --locked --release
+tests/models.sh
+python3 tests/service.py
+if command -v omarchy >/dev/null; then
+    plugin/tests/preview
+fi

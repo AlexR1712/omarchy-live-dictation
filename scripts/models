@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Explicit model setup. No network calls from the dictation service.
+set -euo pipefail
+umask 077
+
+manifest="$(dirname "$(realpath "$0")")/../models.sha256"
+models=${LIVE_DICTATION_MODELS:-${XDG_DATA_HOME:-$HOME/.local/share}/live-dictation/models}
+usage="Usage: $0 [--check]"
+if (( $# > 1 )); then echo "$usage" >&2; exit 2; fi
+
+verify() (
+    cd -- "$1" || exit 1
+    sha256sum --check --strict "$manifest"
+)
+
+case ${1-} in
+    --check) verify "$models"; exit ;;
+    -h|--help) echo "$usage"; exit ;;
+    '') if (( $# )); then echo "$usage" >&2; exit 2; fi ;;
+    *) echo "$usage" >&2; exit 2 ;;
+esac
+
+if verify "$models" &>/dev/null; then
+    echo "Models already verified in $models"
+    exit 0
+fi
+
+mkdir -p -- "$models"
+stage=$(mktemp -d -- "$models/.setup.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+
+fetch() (
+    cd -- "$stage"
+    echo "Downloading $1 …"
+    curl -q --fail --silent --show-error --location --proto '=https' --retry 2 \
+        --connect-timeout 15 --max-time 300 --max-filesize 34000000 \
+        --output model.gz "https://raw.githubusercontent.com/dkaraush/$2"
+    echo "$3  model.gz" | sha256sum --check --strict --quiet
+    gzip -dc model.gz > "$1"
+)
+
+asr=tinyasr/70ba462fabf7683f1da0252f8223a94396aca4f6/models
+lid=tinylid/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f
+fetch asr.bin "$asr/en-es-it-pt.tzf.gz" 7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20
+fetch vad.bin "$asr/silero_vad.onnx.gz" 4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13
+fetch lid.bin "$lid/tinylid.bin.gz" bdbe2aa4284e50a3e925e9d691288dfc1a5e30ae17a4239683029a191ba773c5
+
+# Verify the entire set before replacing any installed file.
+verify "$stage"
+for file in asr.bin vad.bin lid.bin; do
+    mv -fT -- "$stage/$file" "$models/$file"
+done
+echo "Installed models in $models"

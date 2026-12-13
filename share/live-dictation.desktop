@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Live Dictation
+Name[es]=Dictado en vivo
+Name[it]=Dettatura in tempo reale
+Name[pt]=Ditado ao vivo
+Comment=Start or stop local speech recognition
+Comment[es]=Iniciar o detener el reconocimiento de voz local
+Comment[it]=Avvia o interrompi il riconoscimento vocale locale
+Comment[pt]=Iniciar ou parar o reconhecimento de voz local
+Exec=live-dictation toggle
+Icon=audio-input-microphone
+Terminal=false
+StartupNotify=false
+Categories=Utility;
+Keywords=voice;dictate;transcribe;microphone;
+Actions=Cancel;
+
+[Desktop Action Cancel]
+Name=Cancel dictation
+Exec=live-dictation cancel

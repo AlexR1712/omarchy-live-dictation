@@ -1,0 +1,14 @@
+name: Test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: rustup update stable && rustup default stable
+      - run: scripts/models
+      - run: scripts/samples "$RUNNER_TEMP/audio"
+      - run: SAMPLES="$RUNNER_TEMP/audio" scripts/test

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# A real Wayland clipboard and a disposable terminal, isolated from the desktop.
+# Sway supplies the compositor, with a small shim for Omarchy's two dispatches.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bin=$PWD/target/release/live-dictation
+input=$(realpath "${1:?Expected path to FLEURS en.wav}")
+export LIVE_DICTATION_MODELS=${LIVE_DICTATION_MODELS:-${XDG_DATA_HOME:-$HOME/.local/share}/live-dictation/models}
+work=$(mktemp -d)
+cleanup() {
+    for pid in ${server:-} ${terminal:-} ${sway:-}; do
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" || true
+    done
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+unset SWAYSOCK I3SOCK WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
+export XDG_RUNTIME_DIR=$work XDG_STATE_HOME=$work HOME=$work PATH="$work:$PATH"
+cd "$work"
+echo 'output * mode 1280x720' > config
+WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c "$work/config" >sway.log 2>&1 &
+sway=$!
+for i in {1..50}; do
+    [[ -S "$work/wayland-1" || -S "$work/wayland-0" ]] && break
+    sleep .05
+done
+export SWAYSOCK="$work/sway-ipc.$UID.$sway.sock"
+export WAYLAND_DISPLAY=$(find "$work" -name 'wayland-*' -type s -print -quit)
+[[ -S "$WAYLAND_DISPLAY" && -S "$SWAYSOCK" ]] || { cat sway.log; exit 1; }
+cat >hyprctl <<'SH'
+#!/bin/bash
+set -eu
+case "$*" in
+    "activewindow -j") swaymsg -rt get_tree | jq -e '.. | objects | select(.focused and .pid) | {address:("0x"+(.id|tostring)),pid}' ;;
+    "dispatch o.universal_paste") wtype -M ctrl -M shift -k v -m shift -m ctrl; echo ok ;;
+    *) exit 1 ;;
+esac
+SH
+ffmpeg -nostdin -v error -i "$input" -f s16le pcm
+cat >pw-record <<'SH'
+#!/bin/bash
+cat pcm
+touch sent
+exec sleep 20
+SH
+chmod +x hyprctl pw-record
+foot --config=/dev/null sh -c 'stty raw -echo; cat > "$HOME/received"' >foot.log 2>&1 &
+terminal=$!
+"$bin" serve &
+server=$!
+for i in {1..60}; do
+    [[ -e received ]] && hyprctl activewindow -j >/dev/null && break
+    sleep .05
+done
+[[ -e received ]] || { cat foot.log; exit 1; }
+"$bin" start
+for i in {1..60}; do [[ -e sent ]] && break; sleep .05; done
+"$bin" stop
+for i in {1..200}; do
+    "$bin" status | jq -e '.final' >/dev/null && break
+    sleep .05
+done
+"$bin" status | jq -ej '.text | select(contains("satellite"))' > expected
+"$bin" paste
+sleep .3
+wl-paste -n | cmp expected -
+cmp expected received
+echo "Clipboard and terminal text both match the completed transcript."

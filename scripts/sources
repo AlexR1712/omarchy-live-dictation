@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Fetch only the Rust sources. Model setup is a separate, optional step.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .deps
+fetch() {
+    local repo=$1 rev=$2 dir=".deps/$1"
+    if [[ -e $dir ]]; then
+        [[ $(git -C "$dir" rev-parse HEAD) == "$rev" ]] && git -C "$dir" diff --quiet HEAD && return
+        echo "Unexpected source in $dir. Move it aside and rerun scripts/sources." >&2
+        exit 1
+    fi
+    local temp
+    temp=$(mktemp -d .deps/source.XXXXXX)
+    git init -q "$temp"
+    git -C "$temp" remote add origin "https://github.com/dkaraush/$repo.git"
+    git -C "$temp" sparse-checkout set --no-cone '/src/' '/Cargo.toml' '/LICENSE' '/README.md'
+    git -C "$temp" fetch -q --depth=1 --filter=blob:none origin "$rev"
+    git -C "$temp" checkout -q --detach "$rev"
+    mv -T "$temp" "$dir"
+}
+fetch tinyasr 70ba462fabf7683f1da0252f8223a94396aca4f6
+fetch tinylid 64739ceb84a49d2b57bf2b017ac5a70cb6659a4f

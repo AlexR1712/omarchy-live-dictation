@@ -1,0 +1,21 @@
+{
+  "starting": "Starting",
+  "listening": "Listening",
+  "finalizing": "Finishing",
+  "completed": "Ready",
+  "error": "Dictation failed",
+  "disconnected": "Disconnected",
+  "starting.hint": "Getting the microphone ready…",
+  "listening.hint": "Speak now",
+  "finalizing.hint": "Refining the transcript…",
+  "completed.hint": "No speech detected.",
+  "error.hint": "Check your microphone and models.",
+  "disconnected.hint": "Lost connection to Live Dictation. Reconnecting…",
+  "pending": "%1 ?",
+  "cancel": "Cancel",
+  "dismiss": "Close",
+  "stop": "Stop",
+  "copy": "Copy",
+  "paste": "Paste",
+  "start": "Retry"
+}

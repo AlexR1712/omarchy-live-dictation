@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Optional file-fed test fixtures from Google FLEURS (CC BY 4.0), see docs/models.md.
+set -euo pipefail
+if (( $# != 1 )); then echo "Usage: $0 OUTPUT_DIRECTORY" >&2; exit 2; fi
+mkdir -p -- "$1"
+cd -- "$1"
+for file in es.wav en.wav it.wav pt.wav; do
+    if [[ -e $file || -L $file ]]; then
+        echo "Refusing to overwrite $file. Use an empty output directory." >&2
+        exit 1
+    fi
+done
+stage=$(mktemp -d .samples.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+base=https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data
+sample() (
+    cd "$stage"
+    # The selected recording is the first member. Avoid downloading a whole corpus.
+    curl -q --fail --silent --show-error --location --proto '=https' --retry 2 \
+        --connect-timeout 15 --max-time 90 --range 0-2097151 --max-filesize 2097152 \
+        --output prefix.tar.gz "$base/$1/audio/dev.tar.gz"
+    echo "$3  prefix.tar.gz" | sha256sum --check --strict --quiet
+    tar --occurrence=1 -xOzf prefix.tar.gz "dev/$2.wav" > input.wav
+    ffmpeg -nostdin -loglevel error -i input.wav -map_metadata -1 -ar 16000 -ac 1 \
+        -c:a pcm_s16le -fflags +bitexact "${1:0:2}.wav"
+)
+sample es_419 10027710469591428283 ff10951ca98fe2557f65127ac843ad5d90ed4a6e1dd202a7cc12e8df7c638b77
+sample en_us 10010138729160973689 87cece827243681c7febc37d65a9a676e587aca68ce108c701d7882ea1b7bf7d
+sample it_it 10017639081645832204 c4fe183308e928a120dc828efc86988825866086ebf0ca85deae35eb19ad2f60
+sample pt_br 10021311324523185658 cc131955bf493da7f5a102f37dd8a1986bd17f1b2876fd7ef6a7ecbc789298d8
+mv -n "$stage/"{es,en,it,pt}.wav .
+echo "FLEURS samples by Google, converted to PCM. CC BY 4.0 (see docs/models.md)."

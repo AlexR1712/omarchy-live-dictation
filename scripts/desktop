@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# User-local installation for Omarchy 4.6. No privileged commands.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+id=alexr1712.live-dictation
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+state=${XDG_STATE_HOME:-$HOME/.local/state}/live-dictation
+plugin=$HOME/.config/omarchy/plugins/$id
+unit=$config/systemd/user/live-dictation.service
+app=$data/applications/live-dictation.desktop
+bin=$HOME/.local/bin/live-dictation
+adapter=$HOME/.local/bin/omarchy-dictation-live-dictation
+default=$config/omarchy/defaults/dictation
+
+fail() { echo "$*" >&2; exit 1; }
+installed() { [[ -f $state/installed ]] || fail 'Run scripts/desktop install first.'; }
+backend() { omarchy-default-dictation 2>/dev/null || true; }
+idle() {
+    if systemctl --user is-active --quiet live-dictation.service; then
+        "$bin" status | jq -e '.state == "idle" or .state == "error"' >/dev/null ||
+            fail 'Finish or dismiss the current dictation first.'
+    fi
+}
+
+case ${1:-} in
+install)
+    for tool in omarchy omarchy-shell pw-record wl-copy hyprctl jq systemctl; do
+        command -v "$tool" >/dev/null || fail "Missing $tool"
+    done
+    omarchy plugin validate plugin
+    scripts/models --check || fail 'Run scripts/models first.'
+    if ! cargo --version >/dev/null 2>&1 && [[ -x $HOME/.cargo/bin/cargo ]]; then
+        export PATH="$HOME/.cargo/bin:$PATH"
+    fi
+    scripts/sources
+    cargo build --locked --release
+    if [[ ! -e $state/installed ]]; then
+        for path in "$plugin" "$unit" "$app" "$bin" "$adapter"; do
+            [[ ! -e $path && ! -L $path ]] || fail "Refusing to overwrite $path"
+        done
+    else
+        idle
+    fi
+    mkdir -p "$state" "$plugin/i18n" "${unit%/*}" "${app%/*}" "${bin%/*}"
+    touch "$state/installed"
+    install -m755 target/release/live-dictation "$bin.new"
+    mv -fT "$bin.new" "$bin"
+    ln -sfnT live-dictation "$adapter"
+    install -m644 share/live-dictation.desktop "$app"
+    install -m644 share/live-dictation.service "$unit"
+    install -m644 plugin/i18n/*.json "$plugin/i18n/"
+    install -m644 plugin/*.qml plugin/*.js "$plugin/"
+    install -m644 plugin/manifest.json "$plugin/"
+    systemctl --user daemon-reload
+    systemctl --user enable live-dictation.service
+    systemctl --user restart live-dictation.service
+    omarchy-shell shell rescanPlugins >/dev/null
+    omarchy plugin enable "$id"
+    for attempt in {1..40}; do
+        "$bin" status &>/dev/null && break
+        sleep .05
+    done
+    "$bin" status | jq -e '.state == "idle"' >/dev/null
+    echo "Launch Live Dictation from the app menu. Run scripts/desktop select to use Omarchy's dictation keys."
+    ;;
+select)
+    installed
+    idle
+    [[ $(command -v live-dictation) == "$bin" ]] || fail 'Add ~/.local/bin to PATH.'
+    if [[ $(backend) != live-dictation ]]; then
+        backend > "$state/previous"
+        omarchy-dictation-use live-dictation
+    fi
+    omarchy-restart-hyprctl
+    ;;
+remove)
+    installed
+    idle
+    if [[ $(backend) == live-dictation ]]; then
+        previous=$(cat "$state/previous" 2>/dev/null || true)
+        if [[ -n $previous ]]; then
+            omarchy-dictation-use "$previous"
+        else
+            # Remove only our own selection, under the same lock as Omarchy.
+            (flock -w 5 9; if [[ $(backend) == live-dictation ]]; then rm -f -- "$default"; fi) 9>"$default.lock"
+        fi
+        omarchy-restart-hyprctl
+    fi
+    if [[ -d $plugin ]]; then omarchy plugin remove "$id" --yes; fi
+    systemctl --user disable --now live-dictation.service
+    rm -f -- "$unit" "$app" "$adapter" "$bin" "$state/installed" "$state/previous"
+    systemctl --user daemon-reload
+    echo "Removed Live Dictation. Models and language preference retained."
+    ;;
+*) fail 'Usage: scripts/desktop install|select|remove' ;;
+esac

@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Briefly show an isolated preview. Keep the current window focused during the test.
+set -euo pipefail
+export OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
+plugin=$(realpath "$(dirname "$0")/..")
+omarchy plugin validate "$plugin"
+monitor=$(hyprctl monitors -j | jq -er '.[] | select(.focused and .dpmsStatus) | .name')
+focus=$(hyprctl activewindow -j | jq -er .address)
+
+overlay_monitor() {
+  hyprctl layers -j | jq -r '
+    to_entries[] | select(any(.value.levels[][]; .namespace == "live-dictation")) | .key'
+}
+if [[ -n $(overlay_monitor) ]]; then
+  echo "Close Live Dictation before running this test." >&2
+  exit 1
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for path in "$OMARCHY_PATH"/shell/*; do
+  if [[ ${path##*/} != shell.qml ]]; then ln -s "$path" "$work/"; fi
+done
+cat > "$work/shell.qml" <<'QML'
+import QtQuick
+import Quickshell
+
+ShellRoot {
+  id: root
+  property var service: null
+  Component.onCompleted: {
+    const comp = Qt.createComponent(Quickshell.env("TEST_PLUGIN"))
+    if (comp.status !== Component.Ready) console.error(comp.errorString())
+    else service = comp.createObject(null)
+  }
+  Connections {
+    target: root.service
+    function onSessionChanged() { console.log("TEST_session", root.service.session) }
+    function onOpenedChanged() {
+      if (!root.service.opened) {
+        console.log("TEST_closed", root.service.session)
+        finish.start()
+      }
+    }
+  }
+  Timer { id: finish; interval: 450; onTriggered: Qt.quit() }
+}
+QML
+
+# Drop the first connection and restart with an earlier session number.
+cat > "$work/live-dictation" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == watch ]] || exit 2
+if [[ ! -e $MOCK_STATE ]]; then
+  touch "$MOCK_STATE"
+  echo '{"v":1,"session":10,"seq":7,"state":"listening","text":"Live Dictation · Preview","language":"en","confirmed":true,"level":0.67}'
+  sleep 0.85
+else
+  echo '{"v":1,"session":9,"seq":1,"state":"completed","text":"Live Dictation · Preview","language":"en","confirmed":true}'
+  sleep 0.7
+  echo '{"v":1,"session":9,"seq":2,"state":"idle","text":""}'
+  sleep 1
+fi
+MOCK
+chmod +x "$work/live-dictation"
+MOCK_STATE="$work/started" TEST_PLUGIN="file://$plugin/Service.qml" PATH="$work:$PATH" \
+  timeout 7 quickshell -p "$work" --no-color >"$work/log" 2>&1 </dev/null &
+pid=$!
+shown=false
+while kill -0 "$pid" 2>/dev/null; do
+  screen=$(overlay_monitor)
+  if [[ -n $screen ]]; then
+    if [[ $screen != "$monitor" || $(hyprctl activewindow -j | jq -r .address) != "$focus" ]]; then
+      echo "Unexpected display or focus change." >&2
+      wait "$pid" || true
+      exit 1
+    fi
+    shown=true
+  fi
+  sleep 0.15
+done
+
+if ! wait "$pid" || ! "$shown" || [[ -n $(overlay_monitor) ]] ||
+    ! grep -q 'TEST_session 10' "$work/log" || ! grep -q 'TEST_session -1' "$work/log" ||
+    ! grep -q 'TEST_closed 9' "$work/log" || grep -qE 'ERROR|WARN.*(plugin/|shell.qml)' "$work/log"; then
+  cat "$work/log" >&2
+  exit 1
+fi
+echo "Live Dictation stayed on $monitor without focus changes, reconnected, then closed."

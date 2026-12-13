@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run without the daemon, microphone, clipboard or a visible desktop.
+set -euo pipefail
+export OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
+plugin=$(realpath "$(dirname "$0")/..")
+omarchy plugin validate "$plugin"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/shell" "$work/.config/omarchy" "$work/.local/state/omarchy/current"
+for path in "$OMARCHY_PATH"/shell/*; do
+  if [[ ${path##*/} != shell.qml ]]; then ln -s "$path" "$work/shell/"; fi
+done
+ln -s "$plugin" "$work/shell/Dictation"
+ln -s "${THEME:-$HOME/.local/state/omarchy/current/theme}" "$work/.local/state/omarchy/current/theme"
+echo "${LANGUAGE_CODE:-en}" > "$work/.config/omarchy/language"
+cp "$plugin/tests/Preview.qml" "$work/shell/shell.qml"
+export HOME="$work" XDG_CONFIG_HOME="$work/.config"
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE=
+export PREVIEW_PATH="$work/shot.png"
+if ! timeout 12 quickshell -p "$work/shell" --no-color >"$work/log" 2>&1 </dev/null ||
+    grep -E 'TEST_FAIL|ERROR|WARN.*(Dictation|shell.qml)' "$work/log" || ! test -s "$PREVIEW_PATH"; then
+  cat "$work/log" >&2
+  exit 1
+fi
+if [[ -n ${1:-} ]]; then cp "$PREVIEW_PATH" "$1"; fi
+echo "Live Dictation preview passed."

@@ -1,0 +1,21 @@
+{
+  "starting": "جارٍ البدء",
+  "listening": "جارٍ الاستماع",
+  "finalizing": "جارٍ الإنهاء",
+  "completed": "جاهز",
+  "error": "فشل الإملاء",
+  "disconnected": "انقطع الاتصال",
+  "starting.hint": "جارٍ تجهيز الميكروفون…",
+  "listening.hint": "تحدث الآن",
+  "finalizing.hint": "جارٍ تنقيح النص…",
+  "completed.hint": "لم يتم رصد كلام.",
+  "error.hint": "تحقق من الميكروفون والنماذج.",
+  "disconnected.hint": "انقطع الاتصال مع Live Dictation. جارٍ إعادة الاتصال…",
+  "pending": "%1؟",
+  "cancel": "إلغاء",
+  "dismiss": "إغلاق",
+  "stop": "إيقاف",
+  "copy": "نسخ",
+  "paste": "لصق",
+  "start": "إعادة المحاولة"
+}

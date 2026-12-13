@@ -1,0 +1,21 @@
+{
+  "starting": "Starter",
+  "listening": "Lytter",
+  "finalizing": "Afslutter",
+  "completed": "Klar",
+  "error": "Diktering mislykkedes",
+  "disconnected": "Afbrudt",
+  "starting.hint": "Klargør mikrofonen…",
+  "listening.hint": "Tal nu",
+  "finalizing.hint": "Finpudser teksten…",
+  "completed.hint": "Ingen tale registreret.",
+  "error.hint": "Kontrollér din mikrofon og dine modeller.",
+  "disconnected.hint": "Mistet forbindelse til Live Dictation. Opretter forbindelse igen…",
+  "pending": "%1 ?",
+  "cancel": "Annuller",
+  "dismiss": "Luk",
+  "stop": "Stop",
+  "copy": "Kopiér",
+  "paste": "Indsæt",
+  "start": "Prøv igen"
+}

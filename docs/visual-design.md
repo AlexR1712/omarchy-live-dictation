@@ -1,6 +1,6 @@
 # Telegram-inspired overlay visual specification
 
-Status: planned implementation, based on source inspection. No rendered prototype or desktop validation is claimed.
+This document records design targets. The [implemented overlay](../plugin/DictationCard.qml) uses Omarchy’s shorter motion timings, a single provisional text style and atomic replacement. It uses native blur where available and an opaque fallback. See [validation](validation.md) for current evidence. Word-by-word fades and separate committed-span styling remain design ideas.
 
 ## Reference and scope
 

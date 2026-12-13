@@ -1,36 +1,52 @@
-# Validation strategy
+# Validation
 
-## Evidence boundaries
+Tested on Omarchy 4.6.1-1, Quickshell 0.3.2.r7.g2b4501a-15, PipeWire 1.6.12, AMD Ryzen 7 5800X and 32 GiB RAM. Rust 1.100.1, release profile with thin LTO. [Pinned engine](engine.md) and [models and fixtures](models.md).
 
-No implementation or new runtime validation is claimed by this documentation commit. Earlier source investigation informs the design, but source inspection is not execution evidence. Historical metrics must not be presented as measurements of this plugin.
+## Reproduce
 
-| Area | Headless development host | Real Omarchy session |
-| --- | --- | --- |
-| Model loading and file-fed inference | Yes | Confirm performance |
-| LID decisions and language replay | Yes | Confirm with microphone |
-| Control protocol and lifecycle | Yes | Confirm integration |
-| QML syntax | Partial; imports may be missing | Required |
-| Overlay visibility, focus, monitor selection | No | Required |
-| Shortcut and PipeWire microphone | No | Required |
-| Clipboard and destination paste | No | Required |
+From the repository, use a stable Rust toolchain including rustfmt and Clippy, Git, Python 3, FFmpeg, Bash and GNU coreutils. `scripts/test` without SAMPLES runs the offline checks after fetching any missing build dependencies. The audio suite uses the four downloaded FLEURS clips. No audio files are tracked.
 
-## Meaningful scenarios
+```sh
+scripts/models
+samples=$(mktemp -d)
+scripts/samples "$samples"
+SAMPLES="$samples" scripts/test
+```
 
-- Real Spanish recordings from multiple accents and English recordings, with provenance and permission recorded.
-- Silence, background noise, very short speech, punctuation, and long pauses.
-- First run without a saved language; a new session in a language different from the saved one.
-- Low-confidence LID at stop, manual override, and languages outside the installed pack.
-- Replay that changes provisional text without duplicates or stale updates.
-- Cancellation during capture and finalization; repeated toggle; overlapping command attempts.
-- Missing/corrupt models, failed microphone capture, slow inference, service disconnect, and overlay reconnect.
-- Real target focus preservation, multi-monitor positioning, safe final paste, and unchanged destination after cancel.
+The additional desktop checks use jq and the installed Omarchy tools.
 
-## Measurements
+```sh
+tests/desktop
+tests/pipewire "$samples/es.wav"
+tests/clipboard "$samples/en.wav"
+plugin/tests/preview
+plugin/tests/wayland
+```
 
-Record machine, CPU, OS, dependency/model revisions, sample provenance, model load time, first provisional-text latency, update cadence, finalization latency, peak memory, and real-time factor. Define latency targets after baseline measurements. WER comparisons require a specified corpus, references, and normalization rules. Use synthetic fixtures for lifecycle edge cases, and label them separately from real-audio inference and desktop tests.
+The Wayland check briefly shows an overlay. Keep the focused window and monitor unchanged while it runs. The clipboard test requires Sway, foot, wl-clipboard and wtype. The desktop installation check uses an isolated home, Omarchy's backend scripts and stand-ins for shell registration and systemd.
 
-Never claim that file-fed tests validate the microphone or that syntax checks validate rendering. Release readiness requires both headless evidence and the real desktop flow.
+## Results
 
-## Visual acceptance
+- Four engine unit tests passed for confidence thresholds, stop fallback, partial revisions, punctuation and invalid languages. Formatting and Clippy passed for this crate. The pinned tinyasr source emits an upstream unused-field warning.
+- Model setup passed checksum, failure, cleanup, recovery and repeat-install checks. Service tests passed for four languages, silence, missing and damaged models, private socket permissions, duplicate service refusal, microphone failure, guarded actions, cancellation, child cleanup, snapshots, clipboard failures, changed focus and single delivery.
+- PipeWire routed a Spanish clip in real time between two isolated ports. The service emitted nonzero levels, revised text and a confirmed Spanish result. A separate English run used the user-installed plugin, backend adapter and a temporary service with an isolated PipeWire recorder. The overlay stayed on the focused monitor, retained window focus and disappeared on dismissal. Neither test sampled physical microphones.
+- The Quickshell preview tested markup as plain text, malformed and stale frames, replacement, control actions and opaque fallback. Inspected dark, light, right-to-left and long text previews. The Wayland smoke test exercised disconnect, reconnect and dismissal. The installed plugin loaded a watcher in the running Omarchy shell.
+- In isolated headless Sway, a real Wayland clipboard and a disposable foot terminal received exactly the final transcript. The test adapts Hyprland's active-window query and universal paste to Sway and wtype. It does not execute the live desktop's Hyprland key dispatch.
+- Local install and upgrade passed. The isolated desktop check selected and removed the backend twice, restoring both a previous selection and an unset default.
 
-Use the [overlay visual specification](visual-design.md) for real-microphone animation, interrupted transitions, hypothesis replacement, scaling, blur fallback, reduced motion, and frame-pacing checks. These remain unexecuted until an Omarchy desktop is available.
+## File inference measurements
+
+One local release CLI run per clip, automatic mode starting in Spanish, no pacing. Times are measured from the start of the file command, including model loading and FFmpeg startup. First update is the first partial JSON frame. Peak RSS uses Linux wait4 resource usage. The ratio divides total processing time by clip duration. These are observations on four read-speech examples, not a microphone latency or accuracy benchmark.
+
+| Detected language | Audio | First update | Final | Ratio | Peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Spanish | 8.40 s | 331 ms | 1.54 s | 0.18 | 117 MiB |
+| English | 6.54 s | 729 ms | 1.37 s | 0.21 | 119 MiB |
+| Italian | 15.84 s | 324 ms | 4.96 s | 0.31 | 133 MiB |
+| Portuguese | 11.82 s | 318 ms | 3.34 s | 0.28 | 131 MiB |
+
+All four languages were correctly confirmed. Spanish preserved the name Aristarco. English contracted “you are” to “you're”. Portuguese had wording errors in the second clause.
+
+## Remaining desktop checks
+
+Use a disposable editor and a non-sensitive utterance. Confirm physical microphone onset, quiet speech, different accents, room noise and long pauses. Verify Alt + Space, Right Alt and AltGr after selecting the backend. Confirm Paste in a GUI editor and terminal, change the active window before Paste, and verify that Cancel leaves the destination and clipboard untouched. Check frame pacing under load, monitor hotplug and mixed DPI. Verify the full duration limit and suspend behavior. Never rely on screen locking to cancel a session.

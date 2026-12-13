@@ -7,7 +7,11 @@
 - [tinylid](https://github.com/dkaraush/tinylid): Whisper-tiny-derived language identification.
 - [Omarchy](https://github.com/basecamp/omarchy): current plugin, dictation, shell, and clipboard integration contracts.
 
-These references summarize the prior investigation. This documentation commit does not establish a fresh pinned upstream audit. Before implementation, record commit hashes, model checksums, and exact API/source references. Avoid relying on moving branch links for compatibility decisions.
+## Implementation baseline
+
+The installed target is Omarchy 4.6.1-1. The [v4.6.1 tag](https://github.com/basecamp/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c) identifies the corresponding upstream release. We inspected the installed shell, service plugin API, [dictation bindings](https://github.com/basecamp/omarchy/blob/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c/default/hypr/bindings/dictation.lua), backend adapter dispatch and [universal paste](https://github.com/basecamp/omarchy/blob/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c/default/hypr/bindings/clipboard.lua). Other versions may differ.
+
+See [engine and routing](engine.md) for the Telegram, tinyasr and tinylid revisions and source paths. The [model manifest](models.md) covers checksums, attribution and terms. The [service contract](architecture.md) describes local IPC and delivery.
 
 ## Established design choices
 
@@ -25,11 +29,4 @@ Earlier conversational statements about exactly when an entire application must 
 
 ## Open decisions
 
-- Supported Omarchy versions and exact plugin packaging API.
-- Toggle and push-to-talk defaults without conflicts with existing bindings.
-- Overlay layout, placement, and final-text confirmation behavior.
-- Automatic paste versus explicit confirmation, including clipboard restoration behavior.
-- Model distribution mechanism, reproducible builds, and update checks.
-- Resource limits, first-run UX, and service autostart policy.
-
-No commercial-license availability, upstream benchmark, or full feature parity is promised by this plan.
+Supported versions beyond 4.6.1, distribution terms, broader speech evaluation and performance targets remain open. No commercial-license availability, upstream benchmark or feature parity is promised.

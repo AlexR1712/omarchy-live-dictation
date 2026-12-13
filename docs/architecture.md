@@ -1,55 +1,39 @@
-# Architecture
+# Live dictation architecture
 
-## Proposed components
-
-- **Rust service:** owns session state, audio buffering, recognition, language detection, and a local control/event interface. Keeps models warm when practical.
-- **Audio capture adapter:** PipeWire capture, initially evaluating `pw-record` output converted to the sample format expected by the pinned inference APIs.
-- **Recognition engine:** tinyasr with the `en-es-it-pt` pack, Silero VAD, and optional tinypar paragraph formatting after the basic flow works.
-- **Language identifier:** tinylid, a Whisper-tiny-derived encoder. Required in automatic mode.
-- **Overlay:** QML/Quickshell integrated with the target Omarchy shell where its current plugin API supports it. Layer-shell and focus behavior require target verification.
-- **Command adapter:** start, stop, toggle, cancel, and status commands suitable for Omarchy bindings.
-- **Text delivery adapter:** use the target Omarchy paste mechanism after verifying its clipboard and focus semantics. Make automatic paste an explicit configuration choice.
+The Rust binary provides a foreground service, short-lived command clients and stand-alone file transcription. The Omarchy service plugin starts a watcher when enabled. The watcher receives the same snapshots as a terminal client. Omarchy's stock dictation bindings call the installed `omarchy-dictation-live-dictation` adapter, a link to the binary.
 
 ```mermaid
 flowchart LR
-    Key[Shortcut] --> Control[Command adapter]
-    Control --> Service[Rust session service]
-    Mic[PipeWire audio] --> Service
-    Service --> LID[tinylid language identification]
-    LID --> Route[Language routing and replay]
-    Route --> ASR[tinyasr transcription]
-    ASR --> Events[Session events]
-    Events --> UI[Live overlay]
-    Events --> Final[Final text delivery]
+    Key[Omarchy or launcher] --> CLI[Command client]
+    CLI --> Service[Session controller]
+    Mic[PipeWire] --> Capture[16 kHz PCM]
+    Capture --> Inference[Silero, tinylid and tinyasr]
+    Capture --> Meter[Audio level]
+    Inference --> Service
+    Meter --> Service
+    Service --> Watch[Quickshell overlay]
+    Watch --> CLI
+    Service -->|Explicit delivery| Clipboard[Wayland clipboard]
 ```
 
-## Overlay rendering and audio feedback
+## Control protocol, version 1
 
-Follow the [visual specification](visual-design.md) for Telegram-inspired organic waves, frosted surfaces, transcript transitions, and reduced-effects behavior. Add a coalesced `audio_level` event independent of recognition updates; its proposed fields and delivery rules are specified there. Capture state, rather than animated wave motion, is authoritative for the recording indicator.
+The service owns `$XDG_RUNTIME_DIR/live-dictation/control.sock` (0600) under a private directory (0700). An exclusive file lock prevents two services from replacing each other's sockets. Each connection sends one UTF-8 JSON line of at most 1024 bytes, including the newline, within two seconds.
 
-## Telegram-inspired language routing
+```json
+{"action":"start","language":"auto"}
+{"action":"watch"}
+{"action":"stop","session":1797124510052}
+```
 
-The following policy was recorded during the preceding Telegram source investigation. Re-check the actual implementation at a pinned upstream revision before porting it; thresholds are not independently validated product defaults.
+Use a new socket per command. Actions are listed in the [README](../README.md). Only the service control commands are available over IPC. A session guard rejects stale commands. The server returns a full JSON snapshot or a `rejected` message. A watcher receives an initial snapshot and remains connected for subsequent frames. Disconnecting leaves the current recording under explicit command control. The overlay clears the live indicator on disconnect and retries with backoff.
 
-1. Begin in the last confidently detected supported language. On first run, use a configured initial language such as Spanish while detection proceeds.
-2. Run tinylid as voiced audio grows. The recorded confidence schedule is 85% after 1 second of speech, 75% after 2 seconds, or 60% after 5 seconds.
-3. Restrict language probabilities to the languages supported by installed ASR models, using upstream restriction semantics.
-4. If a confident language differs from the current route, replay the buffered capture in that language and replace the provisional hypothesis. After confirmation, the recorded threshold for another language is 80%.
-5. At stop, run a final language verdict if unconfirmed. The recorded fallback asks tinyasr to consider languages with at least 10% probability.
-6. Persist the last confident language for the next session. Do not persist audio or transcript by default.
+Each snapshot carries `v`, `session`, `seq`, `event`, `state`, `text`, `final`, `language`, `confirmed`, `level`, `capture_ms`, `can_paste` and `error`. The sequence increases within a service lifetime. Take the first snapshot on reconnect as authoritative. For one connection, replace the displayed text with each newer snapshot. Never append partial strings. Render plain text.
 
-The router must serialize decisions and reject obsolete inference results. A session identifier plus a hypothesis revision prevents earlier-language output from overwriting a newer replay. Confirm upstream Session API semantics before choosing how to restart recognition and reconcile previously displayed sentences.
+## Lifecycle and resources
 
-## Lifecycle and event contract
-
-States: idle → starting → listening → finalizing → completed → idle. Cancel and error paths return to idle after resource cleanup. Only one capture is active; a new session cannot overlap finalization.
-
-Proposed events: `state`, `language`, `transcript`, `completed`, and `error`. Each carries a protocol version, session identifier, and increasing sequence number. Transcript events carry the complete current text and a final flag so the UI can safely replace its display. Completion is delivered once; paste is a separate guarded action.
-
-Prefer a Unix-domain socket below the user's runtime directory, with owner-only access. Specify framing and disconnect behavior before implementation. The overlay reconnects by requesting a current snapshot. Never interpret transcript text as shell commands or rich markup.
-
-## Resource and privacy boundaries
-
-Capture only during an active session. Bound audio queues and session duration; on slow inference or capture failure, report the condition and stop safely rather than growing memory indefinitely. Set the initial duration limit after CPU and memory measurements. Release capture processes on stop, cancellation, UI shutdown policy, and service exit.
-
-Model downloads are a separate explicit setup step. Pin upstream revisions and verify artifact checksums. No network service is needed during dictation. Logs contain timing and state metadata by default, not audio or transcript content.
+- Idle, starting, listening, finalizing, then completed or error. Only one recording or refinement runs at a time. An explicit cancel drops the session's receiver, aborts capture and clears the snapshot. The child supervisor kills and reaps the recorder. Old inference cannot publish into a new session.
+- The controller runs on a Tokio current-thread runtime. One blocking decoder at a time holds the warmed model cache. A new engine borrows the models for each session. See [engine details](engine.md) for confidence thresholds, VAD, replay and memory bounds.
+- The capture task reads signed mono 16 kHz PCM from `pw-record`. It queues at most 200 chunks of 640 samples each. Backpressure on live input reports an error. Files use an FFmpeg pipe and can wait for the decoder. Live capture finalizes at 120 seconds of audio. The watchdog limits capture to 125 seconds of wall time, silent pipes to 5 seconds without data and refinement to 30 seconds.
+- Meter frames contain a normalized RMS value, sampled at most once per 34 ms, and a Unix millisecond timestamp. A latest-value channel coalesces these frames. A separate 64-frame broadcast channel carries state and transcript changes. A lagging watcher disconnects and must resynchronize. The service admits up to 32 clients.
+- A completed result is available for five minutes. Delivery runs only on explicit Copy or Paste. Text reaches `wl-copy` through stdin. Paste rechecks the active window address and PID before dispatching `o.universal_paste`. Failure preserves the result for retry. A clipboard change may already have happened. The dispatcher cannot confirm receipt by an editor.

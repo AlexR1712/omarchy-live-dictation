@@ -1,5 +1,7 @@
 # Implementation roadmap
 
+The original milestones below describe release criteria. The working preview now includes a Rust service, four-language inference, an Omarchy shell plugin and local setup. See [validation](validation.md) for measured results and the desktop checks still outstanding. Distribution remains an owner decision.
+
 ## 1. Pin upstream and inspect the target
 
 Record tinyasr, tinylid, Telegram, and Omarchy revisions. Verify APIs, model formats, licenses, and the language-routing behavior. Inspect a connected Omarchy system before committing to shell integration. Select configuration paths, shortcut, first-run language, and final-text delivery policy.

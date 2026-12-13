@@ -1,0 +1,21 @@
+{
+  "starting": "Iniciando",
+  "listening": "Ouvindo",
+  "finalizing": "Finalizando",
+  "completed": "Pronto",
+  "error": "Falha no ditado",
+  "disconnected": "Sem conexão",
+  "starting.hint": "Preparando o microfone…",
+  "listening.hint": "Fale agora",
+  "finalizing.hint": "Revisando o texto…",
+  "completed.hint": "Nenhuma fala detectada.",
+  "error.hint": "Verifique o microfone e os modelos.",
+  "disconnected.hint": "Conexão com Live Dictation perdida. Reconectando…",
+  "pending": "%1 ?",
+  "cancel": "Cancelar",
+  "dismiss": "Fechar",
+  "stop": "Parar",
+  "copy": "Copiar",
+  "paste": "Colar",
+  "start": "Tentar de novo"
+}

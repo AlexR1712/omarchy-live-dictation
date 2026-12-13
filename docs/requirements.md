@@ -16,7 +16,7 @@
 
 ## Initial scope
 
-Spanish-first evaluation with the English/Spanish/Italian/Portuguese model pack; one active session; one compact overlay on the active monitor; documented installation and removal. Exact default shortcut and final-text delivery policy remain open until target-system integration is inspected.
+Spanish-first evaluation with the English/Spanish/Italian/Portuguese model pack; one active session; one compact overlay on the active monitor; documented installation and removal. The preview offers Omarchy’s existing shortcuts as an opt-in backend. Final delivery requires explicit Copy or Paste.
 
 ## Deferred scope
 

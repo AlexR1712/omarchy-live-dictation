@@ -1,0 +1,21 @@
+{
+  "starting": "Iniciando",
+  "listening": "Escuchando",
+  "finalizing": "Finalizando",
+  "completed": "Listo",
+  "error": "Error de dictado",
+  "disconnected": "Sin conexión",
+  "starting.hint": "Preparando el micrófono…",
+  "listening.hint": "Habla ahora",
+  "finalizing.hint": "Revisando el texto…",
+  "completed.hint": "No se detectó voz.",
+  "error.hint": "Revisa el micrófono y los modelos.",
+  "disconnected.hint": "Se perdió la conexión con Live Dictation. Reconectando…",
+  "pending": "¿%1?",
+  "cancel": "Cancelar",
+  "dismiss": "Cerrar",
+  "stop": "Detener",
+  "copy": "Copiar",
+  "paste": "Pegar",
+  "start": "Reintentar"
+}

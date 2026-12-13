@@ -1,0 +1,243 @@
+use crate::{
+    engine::{Engine, MAX_SAMPLES, Models, Update},
+    *,
+};
+use std::{
+    process::Stdio,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+use tokio::{
+    io::AsyncReadExt,
+    process::Command,
+    sync::{mpsc, oneshot},
+    time::timeout,
+};
+
+// Sessions borrow models while decoding. Serializing access also bounds
+// memory during a burst of cancel/restart requests.
+static MODELS: Mutex<Option<(Models, bool)>> = Mutex::new(None);
+
+pub enum Event {
+    Listening,
+    Limit,
+    Level(f32, u64),
+    Partial(Update),
+    Finished(Result<Update>),
+}
+
+// An explicit End distinguishes stop from producer failure or cancellation.
+enum Input {
+    Samples(Vec<i16>),
+    End,
+}
+
+pub async fn run(
+    language: Language,
+    initial: String,
+    file: Option<PathBuf>,
+    mut stop: oneshot::Receiver<()>,
+    events: mpsc::Sender<Event>,
+) -> Result<Update> {
+    let live = file.is_none();
+    let mut source = if let Some(path) = file {
+        let mut cmd = Command::new("ffmpeg");
+        cmd.args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-xerror",
+            "-protocol_whitelist",
+            "pipe",
+            "-i",
+            "pipe:0",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-f",
+            "s16le",
+            "-",
+        ])
+        .stdin(std::fs::File::open(path).context("Cannot read audio file")?);
+        cmd
+    } else {
+        let mut cmd = Command::new("pw-record");
+        cmd.args([
+            "--raw",
+            "--rate=16000",
+            "--channels=1",
+            "--format=s16",
+            "--latency=40ms",
+            "-",
+        ])
+        .stdin(Stdio::null());
+        cmd
+    };
+    let (tx, mut rx) = mpsc::channel(200);
+    let updates = events.clone();
+    let (ready, loaded) = oneshot::channel();
+    let mut worker = tokio::task::spawn_blocking(move || {
+        let lang = language.code();
+        let mut cache = MODELS.lock().unwrap_or_else(|e| e.into_inner());
+        ensure!(!updates.is_closed(), "Session cancelled");
+        let auto = language == Language::Auto;
+        if cache.as_ref().is_none_or(|(_, has_lid)| auto && !has_lid) {
+            *cache = Some((Models::load(&models()?, lang)?, auto));
+        }
+        let mut engine = Engine::new(&cache.as_ref().unwrap().0, lang, &initial)?;
+        ensure!(ready.send(()).is_ok(), "Session cancelled");
+        while let Some(input) = rx.blocking_recv() {
+            ensure!(!updates.is_closed(), "Session cancelled");
+            match input {
+                Input::End => return engine.finish(),
+                Input::Samples(pcm) => {
+                    if let Some(update) = engine.push(&pcm)? {
+                        updates
+                            .blocking_send(Event::Partial(update))
+                            .context("Session ended")?;
+                    }
+                }
+            }
+        }
+        bail!("Session cancelled")
+    });
+    if loaded.await.is_err() {
+        return worker.await?;
+    }
+    ensure!(
+        stop.try_recv().is_err(),
+        "Stopped before the microphone was ready"
+    );
+    let mut child = source
+        .kill_on_drop(true)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context(if live {
+            "Cannot start pw-record"
+        } else {
+            "Cannot start ffmpeg"
+        })?;
+    let mut stdout = child.stdout.take().unwrap();
+    // Reap the child even when cancellation aborts this task or the decoder
+    // fails. kill_on_drop alone can leave a zombie until the next recording.
+    let (kill, killed) = oneshot::channel::<()>();
+    let reaper = tokio::spawn(async move {
+        tokio::select! {
+            status = child.wait() => status,
+            _ = killed => {
+                child.start_kill()?;
+                child.wait().await
+            }
+        }
+    });
+    let mut buf = [0u8; 1280];
+    let mut held = 0;
+    let mut total = 0;
+    let mut last = None;
+    loop {
+        let n = tokio::select! {
+            biased;
+            _ = &mut stop => {
+                drop(kill);
+                reaper.await??;
+                break;
+            }
+            result = &mut worker => return result?,
+            read = timeout(Duration::from_secs(5), stdout.read(&mut buf[held..])) =>
+                read.context("No audio received for 5 seconds")??,
+        };
+        if n == 0 {
+            ensure!(
+                !live,
+                "Microphone disconnected. Check PipeWire and the default input."
+            );
+            ensure!(reaper.await??.success() && held == 0, "Cannot decode audio");
+            break;
+        }
+        let len = n + held;
+        let mut pcm: Vec<i16> = buf[..len]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&s| i16::from_le_bytes(s))
+            .collect();
+        held = len % 2;
+        if held > 0 {
+            buf[0] = buf[len - 1];
+        }
+        if pcm.is_empty() {
+            continue;
+        }
+        if !live {
+            // Backpressure is harmless on a file. Never silently truncate one.
+            ensure!(
+                total + pcm.len() <= MAX_SAMPLES,
+                "Audio exceeds two minutes"
+            );
+            total += pcm.len();
+            if tx.send(Input::Samples(pcm)).await.is_err() {
+                return worker.await?;
+            }
+            continue;
+        }
+
+        if total == 0 {
+            events.send(Event::Listening).await?;
+        }
+        pcm.truncate(MAX_SAMPLES - total);
+        total += pcm.len();
+        if last.is_none_or(|t: Instant| t.elapsed() >= Duration::from_millis(34)) {
+            let power = pcm.iter().map(|x| (*x as f32).powi(2)).sum::<f32>() / pcm.len() as f32;
+            let level = (power.sqrt() / 6000.).min(1.);
+            let _ = events.try_send(Event::Level(level, millis()));
+            last = Some(Instant::now());
+        }
+        match tx.try_send(Input::Samples(pcm)) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                bail!("Recognition cannot keep up with the microphone")
+            }
+            Err(_) => return worker.await?,
+        }
+        if total == MAX_SAMPLES {
+            drop(kill);
+            reaper.await??;
+            events.send(Event::Limit).await?;
+            break;
+        }
+    }
+    let _ = tx.send(Input::End).await;
+    worker.await?
+}
+
+pub async fn transcribe(path: PathBuf, language: Language, json: bool) -> Result<()> {
+    let (_stop, rx) = oneshot::channel();
+    let (tx, mut updates) = mpsc::channel(16);
+    let start = Instant::now();
+    let mut task = tokio::spawn(run(language, "es".into(), Some(path), rx, tx));
+    let print = |u: Update, done: bool| {
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({"language":u.language,"confirmed":u.confirmed,
+                "final":done,"text":u.text,"elapsed_ms":start.elapsed().as_millis()})
+            );
+        } else if done {
+            println!("{}", u.text);
+        }
+    };
+    loop {
+        tokio::select! {
+            biased;
+            Some(Event::Partial(u))=updates.recv()=>print(u,false),
+            result=&mut task=>{
+                let u=result??;
+                ensure!(!u.text.trim().is_empty(),"No speech detected");
+                print(u,true);
+                return Ok(());
+            }
+        }
+    }
+}
