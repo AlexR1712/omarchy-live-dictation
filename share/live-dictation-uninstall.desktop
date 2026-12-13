@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Uninstall Live Dictation
+Name[es]=Desinstalar Dictado en vivo
+Name[it]=Disinstalla Dettatura in tempo reale
+Name[pt]=Desinstalar Ditado ao vivo
+Comment=Remove Live Dictation and choose whether to keep its models
+Comment[es]=Eliminar Dictado en vivo y elegir si se conservan los modelos
+Comment[it]=Rimuovi Dettatura in tempo reale e scegli se conservare i modelli
+Comment[pt]=Remover Ditado ao vivo e escolher se mantém os modelos
+Exec=omarchy-launch-floating-terminal-with-presentation live-dictation-uninstall
+Icon=application-exit
+Terminal=false
+StartupNotify=false
+Categories=Utility;
+Keywords=remove;uninstall;dictation;speech;

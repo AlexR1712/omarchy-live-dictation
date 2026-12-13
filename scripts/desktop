@@ -11,7 +11,8 @@ unit=$config/systemd/user/live-dictation.service
 app=$data/applications/live-dictation.desktop
 bin=$HOME/.local/bin/live-dictation
 adapter=$HOME/.local/bin/omarchy-dictation-live-dictation
-default=$config/omarchy/defaults/dictation
+uninstaller=$HOME/.local/bin/live-dictation-uninstall
+remove_app=$data/applications/live-dictation-uninstall.desktop
 
 fail() { echo "$*" >&2; exit 1; }
 installed() { [[ -f $state/installed ]] || fail 'Run scripts/desktop install first.'; }
@@ -25,7 +26,7 @@ idle() {
 
 case ${1:-} in
 install)
-    for tool in omarchy omarchy-shell pw-record wl-copy hyprctl jq systemctl; do
+    for tool in omarchy omarchy-shell gum omarchy-launch-floating-terminal-with-presentation pw-record wl-copy hyprctl jq systemctl; do
         command -v "$tool" >/dev/null || fail "Missing $tool"
     done
     omarchy plugin validate plugin
@@ -35,7 +36,14 @@ install)
     fi
     scripts/sources
     cargo build --locked --release
+    [[ ! -L $state && ! -L $state/installed ]] || fail "Refusing to install through a state symlink."
     restart_shell=false
+    # Upgrade installations that predate the standalone uninstaller.
+    if [[ ! -f $state/installed || $(cat "$state/installed") != v2 ]]; then
+        for path in "$uninstaller" "$remove_app"; do
+            [[ ! -e $path && ! -L $path ]] || fail "Refusing to overwrite $path"
+        done
+    fi
     if [[ ! -e $state/installed ]]; then
         for path in "$plugin" "$unit" "$app" "$bin" "$adapter"; do
             [[ ! -e $path && ! -L $path ]] || fail "Refusing to overwrite $path"
@@ -52,7 +60,9 @@ install)
         done
     fi
     mkdir -p "$state" "$plugin/i18n" "${unit%/*}" "${app%/*}" "${bin%/*}"
-    touch "$state/installed"
+    echo v2 > "$state/installed"
+    install -m755 share/live-dictation-uninstall "$uninstaller"
+    install -m644 share/live-dictation-uninstall.desktop "$remove_app"
     install -m755 target/release/live-dictation "$bin.new"
     mv -fT "$bin.new" "$bin"
     install -m755 share/omarchy-dictation-live-dictation "$adapter.new"
@@ -77,6 +87,7 @@ install)
         sleep .05
     done
     "$bin" status | jq -e '.state == "idle"' >/dev/null
+    echo "Choose Uninstall Live Dictation from the app menu for removal options."
     echo "Launch Live Dictation from the app menu. Run scripts/desktop select to use Omarchy's dictation keys."
     ;;
 select)
@@ -89,24 +100,9 @@ select)
     fi
     omarchy-restart-hyprctl
     ;;
-remove)
-    installed
-    idle
-    if [[ $(backend) == live-dictation ]]; then
-        previous=$(cat "$state/previous" 2>/dev/null || true)
-        if [[ -n $previous ]]; then
-            omarchy-dictation-use "$previous"
-        else
-            # Remove only our own selection, under the same lock as Omarchy.
-            (flock -w 5 9; if [[ $(backend) == live-dictation ]]; then rm -f -- "$default"; fi) 9>"$default.lock"
-        fi
-        omarchy-restart-hyprctl
-    fi
-    if [[ -d $plugin ]]; then omarchy plugin remove "$id" --yes; fi
-    systemctl --user disable --now live-dictation.service
-    rm -f -- "$unit" "$app" "$adapter" "$bin" "$state/installed" "$state/previous"
-    systemctl --user daemon-reload
-    echo "Removed Live Dictation. Models and language preference retained."
+remove|uninstall)
+    shift
+    exec share/live-dictation-uninstall --yes "$@"
     ;;
-*) fail 'Usage: scripts/desktop install|select|remove' ;;
+*) fail 'Usage: scripts/desktop install|select|remove [--purge]' ;;
 esac

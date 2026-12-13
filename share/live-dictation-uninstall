@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Also installed in ~/.local/bin so removal never depends on the source tree.
+set -euo pipefail
+id=alexr1712.live-dictation
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+state=${XDG_STATE_HOME:-$HOME/.local/state}/live-dictation
+bin=$HOME/.local/bin
+default=$config/omarchy/defaults/dictation
+models=$data/live-dictation/models
+
+fail() { echo "$*" >&2; exit 1; }
+backend() { omarchy-default-dictation 2>/dev/null || true; }
+usage='Usage: live-dictation-uninstall [--yes [--purge]]'
+purge=false
+if [[ ${1:-} == -h || ${1:-} == --help ]]; then echo "$usage"; exit; fi
+if (( $# > 0 )); then
+    [[ $1 == --yes && $# -le 2 ]] || fail "$usage"
+    if (( $# == 2 )); then
+        [[ $2 == --purge ]] || fail "$usage"
+        purge=true
+    fi
+fi
+
+[[ ! -L $state && -f $state/installed && ! -L $state/installed ]] ||
+    fail 'No local Live Dictation installation found.'
+
+if (( $# == 0 )); then
+    keep='Uninstall and keep models and preferences'
+    erase='Uninstall and delete models and preferences'
+    choice=$(gum choose --header="Uninstall Live Dictation from this account?" \
+        --selected=Cancel Cancel "$keep" "$erase") || exit 130
+    case "$choice" in
+        "$keep") ;;
+        "$erase") purge=true ;;
+        *) exit 130 ;;
+    esac
+fi
+
+online=false
+if systemctl --user is-active --quiet live-dictation.service; then
+    online=true
+    "$bin/live-dictation" status | jq -e '.state == "idle" or .state == "error"' >/dev/null ||
+        fail 'Finish or dismiss the current dictation first.'
+fi
+if [[ $purge == true ]]; then
+    for path in "$data/live-dictation" "$models" "$config/live-dictation"; do
+        [[ ! -L $path ]] || fail "Refusing to purge through a symlink at $path. Uninstall and keep your data instead."
+    done
+fi
+if [[ $(backend) == live-dictation ]]; then
+    previous=$(cat "$state/previous" 2>/dev/null || true)
+    if [[ -n $previous && $online == true ]]; then
+        omarchy-dictation-use "$previous"
+    else
+        # With a stopped service the standard helper cannot stop the adapter.
+        # Use Omarchy's lock and atomic selection update, rechecking ownership.
+        (
+            flock -w 5 9
+            [[ $(backend) == live-dictation ]] || exit 0
+            if [[ -z $previous ]]; then
+                rm -f -- "$default"
+            else
+                [[ $previous =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail 'Invalid previous backend.'
+                tmp=$(mktemp "$default.XXXXXX")
+                trap 'rm -f -- "$tmp"' EXIT
+                echo "$previous" > "$tmp"
+                mv -fT -- "$tmp" "$default"
+            fi
+        ) 9>"$default.lock"
+    fi
+    omarchy-restart-hyprctl
+fi
+if [[ -d $HOME/.config/omarchy/plugins/$id ]]; then omarchy plugin remove "$id" --yes; fi
+systemctl --user disable --now live-dictation.service
+rm -f -- "$config/systemd/user/live-dictation.service" "$data/applications/live-dictation.desktop" \
+    "$bin/omarchy-dictation-live-dictation" "$bin/live-dictation" "$state/previous"
+systemctl --user daemon-reload
+
+if [[ $purge == true ]]; then
+    # Never follow LIVE_DICTATION_MODELS into a custom or shared directory.
+    rm -f -- "$models"/{asr,vad,lid}.bin "$state/language" "$config/live-dictation/review"
+    rmdir -- "$models" "$data/live-dictation" "$config/live-dictation" 2>/dev/null || true
+    result='Default models and preferences deleted.'
+else
+    result='Models and preferences retained.'
+fi
+
+# Older versions did not install an uninstaller. Leave unrelated files alone.
+if [[ $(cat "$state/installed") == v2 ]]; then
+    rm -f -- "$data/applications/live-dictation-uninstall.desktop" "$bin/live-dictation-uninstall"
+fi
+rm -f -- "$state/installed"
+rmdir "$state" 2>/dev/null || true
+echo "Removed Live Dictation. $result"

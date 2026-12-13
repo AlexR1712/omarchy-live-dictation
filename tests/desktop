@@ -3,16 +3,32 @@
 # Replace all commands that would change the running shell or session.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export LIVE_DICTATION_MODELS=${LIVE_DICTATION_MODELS:-${XDG_DATA_HOME:-$HOME/.local/share}/live-dictation/models}
+source_models=${LIVE_DICTATION_MODELS:-${XDG_DATA_HOME:-$HOME/.local/share}/live-dictation/models}
 export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
 work=$(mktemp -d)
-trap 'kill "$server" 2>/dev/null || true; wait "$server" || true; rm -rf "$work"' EXIT
+cleanup() {
+    if [[ -n ${server:-} ]]; then
+        kill "$server" 2>/dev/null || true
+        wait "$server" || true
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
 export HOME="$work" XDG_RUNTIME_DIR="$work" XDG_CONFIG_HOME="$work/.config"
 export XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data" PATH="$work:$work/.local/bin:$CARGO_HOME/bin:$PATH"
 unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
+export LIVE_DICTATION_MODELS="$work/custom-models"
+models=$XDG_DATA_HOME/live-dictation/models
+state=$XDG_STATE_HOME/live-dictation
+config=$XDG_CONFIG_HOME/live-dictation
+launcher=$XDG_DATA_HOME/applications/live-dictation-uninstall.desktop
+uninstaller=$HOME/.local/bin/live-dictation-uninstall
+mkdir -p "$LIVE_DICTATION_MODELS" "$models" "$config" "$state"
+cp --reflink=auto "$source_models"/{asr,vad,lid}.bin "$LIVE_DICTATION_MODELS/"
+touch "$models"/{asr,vad,lid}.bin "$models/notes" "$state/language" "$config/review" "$config/notes"
 target/release/live-dictation serve &
 server=$!
-for cmd in omarchy-restart-hyprctl omarchy-shell systemctl; do ln -s /usr/bin/true "$work/$cmd"; done
+for cmd in omarchy-restart-hyprctl omarchy-shell; do ln -s /usr/bin/true "$work/$cmd"; done
 cat > "$work/omarchy" <<'MOCK'
 #!/bin/bash
 set -eu
@@ -24,7 +40,22 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 MOCK
-chmod +x "$work/omarchy"
+cat > "$work/gum" <<'MOCK'
+#!/bin/bash
+set -eu
+[[ $1 == choose && $3 == --selected=Cancel ]]
+case "$ANSWER" in
+    cancel) echo "$4" ;;
+    keep) echo "$5" ;;
+    purge) echo "$6" ;;
+    *) exit 1 ;;
+esac
+MOCK
+cat > "$work/systemctl" <<'MOCK'
+#!/bin/bash
+[[ $2 != is-active || ! -f $HOME/stopped ]]
+MOCK
+chmod +x "$work/omarchy" "$work/gum" "$work/systemctl"
 for previous in '' dummy-backend; do
     if [[ -n $previous ]]; then omarchy-dictation-use "$previous"; fi
     : > "$HOME/restarts"
@@ -39,8 +70,46 @@ for previous in '' dummy-backend; do
     scripts/desktop select
     [[ $(omarchy-default-dictation) == live-dictation ]]
     omarchy-dictation stop
-    scripts/desktop remove
+    [[ -x $uninstaller ]]
+    desktop-file-validate "$launcher"
+    grep -Fxq 'Exec=omarchy-launch-floating-terminal-with-presentation live-dictation-uninstall' "$launcher"
+    (cd "$HOME" && ANSWER=cancel live-dictation-uninstall) && exit 1
+    [[ $(omarchy-default-dictation) == live-dictation && -x $uninstaller ]]
+    if [[ -n $previous ]]; then
+        (cd "$HOME" && ANSWER=keep live-dictation-uninstall)
+    else
+        scripts/desktop remove
+    fi
+    [[ ! -e $launcher && ! -e $uninstaller && ! -e $state/installed ]]
+    [[ -f $models/asr.bin && -f $state/language && -f $config/review ]]
     [[ $(omarchy-default-dictation 2>/dev/null || true) == "$previous" ]]
     [[ ! -e $work/.local/bin/live-dictation && ! -L $work/.local/bin/omarchy-dictation-live-dictation ]]
 done
-echo 'Installed, selected and removed with both empty and existing backend settings.'
+# An offline adapter cannot respond to Omarchy's usual stop request.
+scripts/desktop install
+scripts/desktop select
+touch "$HOME/stopped"
+ln -sf /usr/bin/false "$HOME/.local/bin/omarchy-dictation-live-dictation"
+live-dictation-uninstall --yes
+[[ $(omarchy-default-dictation) == dummy-backend ]]
+unlink "$HOME/stopped"
+
+# A later selection takes precedence. Purge must never follow a model symlink,
+# remove arbitrary files from our directories or touch custom model locations.
+scripts/desktop install
+scripts/desktop select
+omarchy-dictation-use replacement
+mv "$models" "$work/saved"
+ln -s "$LIVE_DICTATION_MODELS" "$models"
+if scripts/desktop remove --purge; then exit 1; fi
+[[ -x $uninstaller ]]
+unlink "$models"
+mv "$work/saved" "$models"
+(cd "$HOME" && ANSWER=purge live-dictation-uninstall)
+[[ $(omarchy-default-dictation) == replacement ]]
+[[ ! -e $uninstaller && ! -e $launcher && ! -e $state/language && ! -e $config/review ]]
+[[ -f $models/notes && -f $config/notes ]]
+for file in asr.bin vad.bin lid.bin; do
+    [[ ! -e $models/$file && -f $LIVE_DICTATION_MODELS/$file ]]
+done
+echo 'Installation, cancellation, removal, backend restoration and selective purge passed.'
