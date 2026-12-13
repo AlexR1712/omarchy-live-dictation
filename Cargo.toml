@@ -2,6 +2,7 @@
 name = "live-dictation"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
 publish = false
 description = "Local multilingual dictation with a live Omarchy overlay"
 repository = "https://github.com/AlexR1712/omarchy-live-dictation"

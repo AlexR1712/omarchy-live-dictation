@@ -27,7 +27,7 @@ Review [the model sources and notices](models.md#sources-and-notices) and the [r
 
 ## Open decisions
 
-Supported versions beyond 4.6.1, distribution terms, broader speech evaluation and performance targets remain open. No commercial-license availability, upstream benchmark or feature parity is promised.
+Supported versions beyond 4.6.1, broader speech evaluation and performance targets remain open. See [licensing](licensing.md) for project terms and unresolved model redistribution questions.
 
 ## Shortcut interaction
 

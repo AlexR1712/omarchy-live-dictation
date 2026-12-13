@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Regenerate the notices for this lockfile, including build and target-specific crates.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scripts/sources
+python3 -I - <<'PY'
+import json
+from pathlib import Path
+import subprocess
+
+def output(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+packages = json.loads(output("cargo", "metadata", "--locked", "--format-version", "1"))["packages"]
+packages.sort(key=lambda p: (p["name"], p["version"]))
+groups = {}
+print("""Live Dictation third-party notices
+==================================
+
+The following recognition libraries use GPL-3.0-or-later (see LICENSE).
+""")
+for p in packages:
+    name = p["name"]
+    root = Path(p["manifest_path"]).parent
+    if root == Path.cwd():
+        continue
+    if name in ("tinyasr", "tinylid") and root == Path.cwd() / ".deps" / name:
+        if p["license"] != "GPL-3.0-or-later" or (root / "LICENSE").read_bytes() != Path("LICENSE").read_bytes():
+            raise SystemExit(f"Review the GPL terms for {name}")
+        rev = output("git", "-C", str(root), "rev-parse", "HEAD")
+        print(f'{name} {p["version"]}  https://github.com/dkaraush/{name}/tree/{rev}')
+        continue
+
+    # Only combinations reviewed for this project. Review new terms before adding them.
+    terms = p["license"]
+    if terms not in {
+        "MIT", "MIT OR Apache-2.0", "Apache-2.0 OR MIT", "MIT/Apache-2.0",
+        "Unlicense OR MIT", "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+        "(MIT OR Apache-2.0) AND Unicode-3.0",
+    }:
+        raise SystemExit(f"Review {name} ({terms})")
+    files = ["LICENSE"] if terms == "MIT" and (root / "LICENSE").is_file() else ["LICENSE-MIT"]
+    if not (root / files[0]).exists():
+        files[0] = "license-mit"
+    if "Unicode-3.0" in terms:
+        files.append("LICENSE-UNICODE")
+    for filename in files:
+        body = (root / filename).read_text(encoding="utf-8").strip()
+        groups.setdefault(body, []).append(f'{name} {p["version"]}')
+
+print("""
+Cargo registry packages
+-----------------------
+
+This inventory includes build tools and packages for other targets.
+We use the MIT option where offered. Unicode-3.0 also applies to
+unicode-ident. Package versions and source checksums are in Cargo.lock.
+
+Additional MIT notices from the source files
+
+clap and clap_builder
+Copyright ⓒ 2015-2016 Kevin B. Knapp and clap-rs contributors
+https://github.com/clap-rs/clap/graphs/contributors
+
+clap_builder, adapted from contain-rs/vec-map at be5e1fa3c26e351761b33010ddbdaf5f05dbcc33
+Copyright (c) 2015 The Rust Project Developers
+
+clap_derive, derived from Structopt at ea76fa1b1b273e65e3b0b1046643715b49bec51f
+Copyright 2018 Guillaume Pinot (@TeXitoi) <texitoi@texitoi.eu>,
+Kevin Knapp (@kbknapp) <kbknapp@gmail.com>, and
+Ana Hobden (@hoverbear) <operator@hoverbear.org>
+
+errno and socket2
+Copyright 2014, 2015 The Rust Project Developers (errno)
+Copyright 2015 The Rust Project Developers (socket2)
+
+serde_json, lexical module
+Copyright Alexander Huszagh""")
+for body, names in groups.items():
+    print("\n" + "-" * 72)
+    print("\n".join(names))
+    print("\n" + body)
+PY

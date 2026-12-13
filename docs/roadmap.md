@@ -4,7 +4,7 @@ The current preview runs locally on Omarchy. The [README](../README.md) describe
 
 ## Before a first release
 
-- Complete the [release checklist](release.md), especially the project license decision and upstream notices.
+- Complete the [release checklist](release.md), including corresponding source and upstream notices for binary downloads.
 - Test installation, backend selection, upgrade and removal on a second Omarchy machine. Confirm that another selected dictation backend survives removal.
 - Check the beginning and end of speech on a physical microphone, including AltGr layouts, and verify focus changes in a terminal and a GUI editor.
 - Measure an hour of natural dictation. Check memory, CPU usage, time to final text and word continuity across decoder changes.

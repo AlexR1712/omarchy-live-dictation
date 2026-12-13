@@ -19,6 +19,8 @@ jobs:
           rustup default stable
       - name: Build and run isolated checks
         run: scripts/test
+      - name: Check notices for all locked targets
+        run: scripts/notices | diff -u THIRD-PARTY-NOTICES.txt -
       - name: Exercise local recognition with public speech
         # Use the same numeric kernels as the reference transcripts across runner CPUs.
         env:

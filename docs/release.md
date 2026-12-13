@@ -4,7 +4,8 @@ Local verification can be completed without changing repository visibility. Publ
 
 ## Source review
 
-- [ ] Choose a project license. Add its text, update Cargo metadata and README, and review [dependency and model terms](models.md#sources-and-notices). Keep Cargo publishing disabled unless a crate release is intended.
+- [x] Adopt [GPL-3.0-or-later](../LICENSE) for the original software and written documentation. Record it in Cargo metadata and the README and document [third-party terms](licensing.md).
+- [ ] Check the [notices](licensing.md#rust-dependencies) against the release lockfile and pinned revisions. Recheck model terms and media permissions before including any assets. Keep Cargo publishing disabled unless a crate release is intended.
 - [ ] Inspect the full branch history, including author and committer addresses, screenshots and deleted files. Check the release tree for credentials, private paths, recordings, transcripts, weights, build outputs and dependency checkouts.
 - [ ] Check that public issue templates avoid asking people to post speech or unredacted service logs. Identify a private contact method for security reports.
 - [ ] Inspect the exact candidate commit and any other branches or tags visible on the remote before changing visibility. Local ignore rules cannot remove data already committed.
@@ -27,7 +28,9 @@ git archive --format=tar HEAD | tar -tf -
 
 ## Binary or model distribution
 
-Review the exact component versions and [release materials](models.md) separately for any packaged build. Keep the matching source, checksums, notices and installation instructions together. Resolve the terms for each model before bundling weights. The source checkout uses a separate model downloader.
+For a downloadable executable, provide equivalent access to its complete corresponding source at no additional charge alongside the binary. Follow [GPLv3 §§1 and 4–6](../LICENSE). Include the exact project tree, pinned library and registry sources, build and installation scripts, lockfile, notices and build instructions. Preserve any required change notices. Test the source bundle in a clean directory. GitHub's automatic source archive omits the dependency checkouts.
+
+Run the packaged `live-dictation license` and verify the GPL and [Cargo notices](../THIRD-PARTY-NOTICES.txt). Review the actual toolchain's standard library notices and include applicable additional notices with the release. Keep model weights and fixtures separate. See [model terms](models.md#sources-and-notices) before considering redistribution.
 
 ## Signed desktop updates
 

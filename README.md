@@ -89,6 +89,7 @@ touch "${XDG_CONFIG_HOME:-$HOME/.config}/live-dictation/review"
 | `live-dictation status` | Print the current JSON snapshot, including the full text. |
 | `live-dictation watch` | Stream JSON snapshots with a bounded text preview. |
 | `live-dictation transcribe audio.wav --json` | Transcribe a local file using FFmpeg. Omit `--json` for just the final text. |
+| `live-dictation license` | Print the GPL and third-party notices offline. |
 
 ## Upgrade
 
@@ -132,4 +133,6 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md) for an isolated build and speech t
 
 ## License and attribution
 
-A project license has not been selected. Dependencies, models and sample recordings have their own [terms and credits](docs/models.md). The [release checklist](docs/release.md) tracks the remaining distribution decisions.
+Copyright © 2026 Live Dictation contributors. The original software and written documentation are licensed under the [GNU General Public License, version 3 or later](LICENSE) (`GPL-3.0-or-later`), without warranty. You may use, modify and redistribute them under those terms.
+
+See the [licensing notes](docs/licensing.md) for the scope of this grant, [third-party notices](THIRD-PARTY-NOTICES.txt) for Rust dependencies and [model and sample credits](docs/models.md) for separately downloaded files. The demo media are excluded from the project license.

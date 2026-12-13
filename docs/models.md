@@ -39,7 +39,7 @@ the weights are tracked here.
 
 - [tinyasr's license statement](https://github.com/dkaraush/tinyasr/blob/70ba462fabf7683f1da0252f8223a94396aca4f6/README.md#license) explicitly includes the models directory under GPL-3.0-or-later. It credits ESPnet's [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) training data and Silero VAD.
 - The unpacked VAD hash matches [Silero's upstream ONNX file](https://github.com/snakers4/silero-vad/blob/57053ec6ef95ab4704d380e3ff5b98c2f093586c/src/silero_vad/data/silero_vad.onnx). Copyright © 2020-present Silero Team. See the [MIT license and notice](https://github.com/snakers4/silero-vad/blob/57053ec6ef95ab4704d380e3ff5b98c2f093586c/LICENSE).
-- [tinylid's crate manifest](https://github.com/dkaraush/tinylid/blob/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f/Cargo.toml) specifies GPL-3.0-or-later. The pinned repository contains a [GPLv3 license](https://github.com/dkaraush/tinylid/blob/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f/LICENSE) and no separate statement about its weights. Confirm model terms before redistribution.
+- [tinylid's crate manifest](https://github.com/dkaraush/tinylid/blob/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f/Cargo.toml) specifies GPL-3.0-or-later. Its [README](https://github.com/dkaraush/tinylid/blob/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f/README.md) describes a fine-tuned, quantized Whisper-tiny encoder. The [original Whisper weights](https://github.com/openai/whisper#license) carry [OpenAI's MIT notice](https://github.com/openai/whisper/blob/main/LICENSE). The pinned tinylid repository contains a [GPLv3 license](https://github.com/dkaraush/tinylid/blob/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f/LICENSE) and no separate statement about its weights. Confirm the terms for the derived file before redistribution and preserve upstream notices.
 
 ## Checking a release
 
@@ -65,8 +65,8 @@ Expect each revision to match the script and each status to be empty.
 Record the compiler version with `rustc -Vv`. A lockfile alone does not
 pin the compiler, system tools or desktop.
 
-- **Source release.** Document the owner's license choice, check compatibility
-  with the linked dependencies and preserve third-party notices. Keep model
+- **Source release.** Include the [project license](../LICENSE) and
+  [third-party notices](../THIRD-PARTY-NOTICES.txt). Keep model
   files, dependency checkouts and downloaded recordings out of the source archive.
 - **Binary release.** Check [GPLv3 sections 1 and 4–6](https://github.com/dkaraush/tinyasr/blob/70ba462fabf7683f1da0252f8223a94396aca4f6/LICENSE)
   for the release method. Prepare the corresponding source, including the

@@ -16,6 +16,16 @@ BIN = Path(__file__).resolve().parents[1] / "target/release/live-dictation"
 FIXTURES = os.environ.get("SAMPLES")
 
 
+class License(unittest.TestCase):
+    def test_offline_notices(self):
+        root = BIN.parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            output = subprocess.check_output([BIN, "license"], cwd=tmp, env={"HOME": tmp}, timeout=5)
+        self.assertIn(b"GPL-3.0-or-later", output)
+        self.assertIn((root / "LICENSE").read_bytes(), output)
+        self.assertIn((root / "THIRD-PARTY-NOTICES.txt").read_bytes(), output)
+
+
 class Service(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()

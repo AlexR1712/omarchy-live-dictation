@@ -22,6 +22,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Print the project license and third-party notices offline
+    License,
     /// Run the private per-user service in the foreground
     Serve {
         #[arg(long, default_value = "auto")]
@@ -155,6 +157,16 @@ async fn main() -> Result<()> {
     let command = Cli::parse().command;
     let auto_paste = matches!(&command, Start(a) | Toggle(a) if a.auto_paste);
     let (action, session, language) = match command {
+        License => {
+            use std::io::Write;
+            let mut out = std::io::stdout().lock();
+            writeln!(out, "Live Dictation for Omarchy — GPL-3.0-or-later")?;
+            writeln!(out, "Copyright (C) 2026 Live Dictation contributors")?;
+            writeln!(out, "This program comes with absolutely no warranty.\n")?;
+            writeln!(out, "{}", include_str!("../LICENSE"))?;
+            out.write_all(include_bytes!("../THIRD-PARTY-NOTICES.txt"))?;
+            return Ok(());
+        }
         Serve { language } => return ipc::serve(language).await,
         Transcribe {
             file,
