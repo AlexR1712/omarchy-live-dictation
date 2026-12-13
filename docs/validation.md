@@ -93,6 +93,18 @@ The offscreen gallery covers 26 states and edge cases including silence, manual 
 - A 134.19-second file repeated 4.97 seconds of English speech 27 times with outer silence trimmed. All 27 opening phrases and 27 occurrences of “satellite” survived. Sampled resident memory stabilized near 124 MiB. These observations cover a short synthetic workload. They do not predict accuracy, sustained CPU usage or memory for every machine.
 - A unit test exercises a multilingual document over 100 KB, preview truncation, correction of the last phrase, recovery after input failure and clearing on reset.
 
+## Demo timings
+
+The [demo](demo.mp4) shows medians from seven runs of its 2.30-second English voice clip on a Ryzen 7 5800X. After one warm-up run, the engine received 40 ms blocks at playback speed in Auto mode with the models already loaded.
+
+| Measurement | Median | What the timer covers |
+| --- | ---: | --- |
+| First text | 699 ms | From the start of the audio to the first nonempty partial result |
+| Final text | 64 ms | From the end of the audio to the final result |
+| ASR inference | 496 ms | Time spent in the recognizer across the clip, including finalization |
+
+Recognition runs as audio arrives, so these times overlap. The test excludes microphone capture, overlay rendering and paste.
+
 ## File inference measurements
 
 One local release CLI run per clip, automatic mode with all four languages available, no pacing. Times are measured from the start of the file command, including model loading and FFmpeg startup. First update is the first partial JSON frame. Peak RSS uses Linux wait4 resource usage. The ratio divides total processing time by clip duration. These are observations on four read-speech examples, not a microphone latency or accuracy benchmark.

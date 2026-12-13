@@ -1,16 +1,18 @@
 # Live Dictation for Omarchy
 
-Dictate into the app that already has keyboard focus. A small overlay shows the words as you speak. Stop to paste the final text, or review it first. Recognition runs locally on the CPU.
+Dictate into the focused app and see your words as you speak. Live Dictation runs offline on your CPU and detects English, Spanish, Italian and Portuguese automatically.
+
+**[▶ Watch the demo (36 seconds, MP4)](docs/demo.mp4)** · [Install](#install) · [Upgrade](#upgrade) · [Uninstall](#uninstall) · [Contribute](CONTRIBUTING.md)
+
+[![Watch the demo of Live Dictation switching from English to Spanish in a single Alt + Space session](docs/demo.webp)](docs/demo.mp4)
+
+The scripted demo uses synthetic speech to show both [keyboard shortcuts](#dictate) and automatic language switching. It ends with memory use and [recognition timings](docs/validation.md#demo-timings).
 
 **Four languages in 44.5 MiB on disk.** That includes the app, the Omarchy overlay and all three models. The models alone take 41.5 MiB, about **71% less storage** than the Whisper Base English model in Omarchy’s default Voxtype setup. [See the model comparison and RAM measurements](docs/validation.md#resource-footprint).
 
-[Install](#install) · [Upgrade](#upgrade) · [Uninstall](#uninstall) · [Contribute](CONTRIBUTING.md)
+**Working preview** tested on Omarchy 4.6.1. See [validation and limitations](docs/validation.md) for test conditions.
 
-![Compact Live Dictation overlay with sample English text, a voice meter and automatic language detection](docs/overlay.png)
-
-**Working preview** tested on Omarchy 4.6.1. The screenshot uses sample text. See [validation and limitations](docs/validation.md) for test conditions.
-
-- **Auto by default.** English, Spanish, Italian and Portuguese. Pause briefly when switching languages. An uncertain language decision keeps the current recognition running.
+- **Auto by default.** Switch languages in the same session. A brief gap between phrases helps the detector recognize the change.
 - **No fixed recording duration.** Speak until you stop or cancel. Audio is processed in bounded windows. The overlay shows recent text and delivery uses the whole transcript.
 - **Offline recognition.** Dictation needs no account or API key. A separate timer [checks for updates](#upgrade) daily. The service opens the microphone only during recording and keeps no transcript history.
 
