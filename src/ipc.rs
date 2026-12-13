@@ -109,6 +109,7 @@ pub async fn serve(default: Language) -> Result<()> {
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut service = Service::new(default);
+    audio::warm_up(default);
     loop {
         tokio::select! {
             _=term.recv()=>break,

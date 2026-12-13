@@ -11,11 +11,13 @@
   "completed.hint": "لم يتم رصد كلام.",
   "error.hint": "تحقق من الميكروفون والنماذج.",
   "disconnected.hint": "انقطع الاتصال مع Live Dictation. جارٍ إعادة الاتصال…",
-  "pending": "%1؟",
   "cancel": "إلغاء",
   "dismiss": "إغلاق",
   "stop": "إيقاف",
   "copy": "نسخ",
   "paste": "لصق",
-  "start": "إعادة المحاولة"
+  "start": "إعادة المحاولة",
+  "auto": "تلقائي",
+  "detected": "تلقائي · %1",
+  "stopPaste": "إيقاف ولصق"
 }

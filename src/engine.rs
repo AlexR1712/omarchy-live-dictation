@@ -116,6 +116,12 @@ fn route<'a>(
     Ok(Route::Keep)
 }
 
+struct Pause {
+    cut: usize,
+    speech_at: usize,
+    retry: bool,
+}
+
 struct Detector<'a> {
     lid: &'a tinylid::Model,
     vad_model: &'a Vad,
@@ -125,26 +131,83 @@ struct Detector<'a> {
     processed: usize,
     included: usize,
     evaluated: usize,
+    pause: Option<Pause>,
 }
 
 impl<'a> Detector<'a> {
     fn feed(&mut self, chunk: &[f32]) {
         self.audio.extend_from_slice(chunk);
-        while self.processed + VAD_FRAME <= self.audio.len() && self.speech.len() < 30 * RATE {
+        while self.processed + VAD_FRAME <= self.audio.len() {
             let start = self.processed;
             self.processed += VAD_FRAME;
             let probability = self
                 .vad_model
                 .chunk(&mut self.vad, &self.audio[start..self.processed]);
-            if probability > 0.5 {
+            if probability > 0.5 && self.speech.len() < 30 * RATE {
+                // A brief breath might precede a switch. Wait for evidence
+                // from the following words before breaking the sentence.
+                if self.pause.is_none()
+                    && self.speech.len() >= RATE
+                    && start - self.included >= 4 * VAD_FRAME
+                {
+                    self.pause = Some(Pause {
+                        cut: self.included.midpoint(start),
+                        speech_at: self.speech.len(),
+                        retry: false,
+                    });
+                }
                 // Recover the onset missed during VAD warm-up, without duplicating
                 // samples between adjacent speech regions.
                 let first = start.saturating_sub(4 * VAD_FRAME).max(self.included);
                 self.speech
                     .extend_from_slice(&self.audio[first..self.processed]);
+            }
+            if probability > 0.5 {
                 self.included = self.processed;
             }
         }
+    }
+
+    fn paused(&self) -> bool {
+        self.speech.len() >= RATE / 4 && self.processed - self.included >= 20 * VAD_FRAME
+    }
+
+    fn reset(&mut self) {
+        self.audio.clear();
+        self.speech.clear();
+        self.processed = 0;
+        self.included = 0;
+        self.evaluated = 0;
+        self.pause = None;
+    }
+
+    fn switch_after_pause(&mut self, current: &str, stop: bool) -> Option<(usize, &'a str)> {
+        let pause = self.pause.as_mut()?;
+        let recent = &self.speech[pause.speech_at..];
+        let needed = if stop {
+            RATE * 3 / 4
+        } else if pause.retry {
+            2 * RATE
+        } else {
+            RATE * 3 / 2
+        };
+        if recent.len() < needed {
+            return None;
+        }
+        let probs = self
+            .lid
+            .restrict(&self.lid.predict(recent, tinylid::Mode::Fast), &PACK);
+        let (lang, confidence) = self.lid.top(&probs, 1)[0];
+        let threshold = if recent.len() >= 2 * RATE { 0.75 } else { 0.85 };
+        // Keep the original split point for a plausible but uncertain switch.
+        // Moving it to a later pause would drop the start of the next phrase.
+        if !stop && current != lang && confidence < threshold && !pause.retry {
+            pause.retry = true;
+            return None;
+        }
+        let cut = pause.cut;
+        self.pause = None;
+        (current != lang && PACK.contains(&lang) && confidence >= threshold).then_some((cut, lang))
     }
 
     fn decide(&mut self, confirmed: bool, stop: bool) -> Result<Route<'a>> {
@@ -221,6 +284,7 @@ pub struct Engine<'a> {
     detector: Option<Detector<'a>>,
     confirmed: bool,
     transcript: Transcript,
+    previous: Option<Update>,
     samples: usize,
     finished: bool,
 }
@@ -228,8 +292,7 @@ pub struct Engine<'a> {
 impl<'a> Engine<'a> {
     pub fn new(models: &'a Models, language: &str, initial: &str) -> Result<Self> {
         let auto = language == "auto";
-        let start = if auto { initial } else { language };
-        ensure!(PACK.contains(&start), "Unsupported language");
+        ensure!(auto || PACK.contains(&language), "Unsupported language");
         let detector = if auto {
             let (lid, vad_model) = models
                 .detector
@@ -244,13 +307,19 @@ impl<'a> Engine<'a> {
                 processed: 0,
                 included: 0,
                 evaluated: 0,
+                pause: None,
             })
         } else {
             None
         };
         Ok(Self {
             models: &models.asr,
-            session: Session::new(&models.asr, &[start], Default::default()),
+            session: if auto {
+                Self::multilingual(&models.asr, initial)
+            } else {
+                Session::new(&models.asr, &[language], Default::default())
+            },
+            previous: None,
             detector,
             confirmed: !auto,
             transcript: Transcript::default(),
@@ -259,44 +328,111 @@ impl<'a> Engine<'a> {
         })
     }
 
+    fn multilingual(models: &'a tinyasr::Models, hint: &str) -> Session<'a> {
+        // Until tinylid has enough speech, let the recognizer compare all four
+        // languages. The last language only seeds its provisional stream.
+        Session::new(
+            models,
+            &PACK,
+            tinyasr::Options {
+                start_lang: hint.to_owned(),
+                low_cpu: true,
+                ..Default::default()
+            },
+        )
+    }
+
     fn recognize(&mut self, chunk: &[f32], stop: bool) -> Result<()> {
         let mut input = chunk;
+        let mut boundary = false;
         if let Some(detector) = &mut self.detector {
             detector.feed(chunk);
-            let langs = match detector.decide(self.confirmed, stop)? {
-                Route::Keep => vec![],
-                Route::Confirm(lang) => {
-                    self.confirmed = true;
-                    vec![lang]
+            boundary = detector.paused();
+            let was_confirmed = self.confirmed;
+            let current = self.session.lang();
+            let langs = if self.confirmed
+                && let Some((cut, lang)) = detector.switch_after_pause(current, stop || boundary)
+            {
+                // A short gap is not a hard sentence break. Only re-decode
+                // the prefix if the words on the other side changed language.
+                let mut prefix = Transcript::default();
+                let words = tinyasr::Transcription::new(
+                    self.models,
+                    &detector.audio[..cut],
+                    &[current],
+                    tinyasr::DEFAULT_BEAM,
+                );
+                prefix.append(words.flatten());
+                if !prefix.text.is_empty() {
+                    let previous = self.previous.get_or_insert_with(|| Update {
+                        text: String::new(),
+                        language: current.to_owned(),
+                        confirmed: true,
+                    });
+                    if !previous.text.is_empty() {
+                        previous.text.push(' ');
+                    }
+                    previous.text.push_str(&prefix.text);
+                    previous.language = current.to_owned();
+                    previous.confirmed = true;
                 }
-                Route::Compare(candidates) => candidates,
+                let suffix = detector.audio.split_off(cut);
+                detector.reset();
+                detector.vad = VadState::new();
+                detector.feed(&suffix);
+                detector.evaluated = detector.speech.len();
+                vec![lang]
+            } else {
+                match detector.decide(self.confirmed, stop || boundary)? {
+                    Route::Keep => vec![],
+                    Route::Confirm(lang) => {
+                        self.confirmed = true;
+                        vec![lang]
+                    }
+                    Route::Compare(candidates) => candidates,
+                }
             };
-            if !langs.is_empty() && langs != [self.session.lang()] {
-                // Replay is synchronous. Nothing from the previous route can be
-                // published while its replacement is being decoded.
+            if !langs.is_empty() && (!was_confirmed || langs != [self.session.lang()]) {
                 self.session = Session::new(self.models, &langs, Default::default());
                 self.transcript = Transcript::default();
                 input = &detector.audio;
             }
         }
         self.transcript.apply(self.session.push(input));
-        // A confirmed route has no more decisions after the last scheduled check.
-        if stop
-            || (self.confirmed
-                && self
-                    .detector
-                    .as_ref()
-                    .is_some_and(|d| d.evaluated >= STEPS[STEPS.len() - 1]))
-        {
-            self.detector = None;
+        if stop || boundary {
+            self.transcript.apply(self.session.finish());
+            self.transcript.text.truncate(self.transcript.committed);
+        }
+        if boundary && !stop {
+            // Freeze the preceding text. Later language changes may only replay
+            // samples from the new phrase, even after a long pause.
+            self.previous = Some(self.update());
+            self.session = Self::multilingual(self.models, self.session.lang());
+            self.transcript = Transcript::default();
+            self.confirmed = false;
+            self.detector.as_mut().unwrap().reset();
         }
         Ok(())
     }
 
     fn update(&self) -> Update {
+        let mut text = self.transcript.text.clone();
+        if let Some(previous) = &self.previous {
+            if text.is_empty() && !self.confirmed {
+                return previous.clone();
+            }
+            if !previous.text.is_empty() {
+                text = format!("{} {}", previous.text, text).trim_end().to_owned();
+            }
+        }
         Update {
-            text: self.transcript.text.clone(),
-            language: self.session.lang().to_owned(),
+            text,
+            language: if self.confirmed {
+                self.session.lang()
+            } else {
+                "auto"
+            }
+            .to_owned(),
             confirmed: self.confirmed,
         }
     }
@@ -319,8 +455,6 @@ impl<'a> Engine<'a> {
         ensure!(!self.finished, "Session already finished");
         self.finished = true;
         self.recognize(&[], true)?;
-        self.transcript.apply(self.session.finish());
-        self.transcript.text.truncate(self.transcript.committed);
         Ok(self.update())
     }
 }

@@ -19,7 +19,7 @@ ShellRoot {
   }
   function snapshot(phase, text = "") {
     return Snapshot.parse(JSON.stringify({
-      v: 1, session: 3, seq: 2, state: phase, text, language: "es", confirmed: !!text, level: 0.85, can_paste: true
+      v: 1, session: 3, seq: 2, state: phase, text, mode: "auto", language: text ? "es" : "auto", confirmed: !!text, level: 0.85, can_paste: true
     }), 3, 1)
   }
 
@@ -59,7 +59,11 @@ ShellRoot {
         root.check(!message.canPaste && root.snapshot("completed").canPaste, "paste guard")
         root.check(root.snapshot("finalizing").level === 0, "level reset")
         card.shown = true
+        card.frame = root.snapshot("listening")
+        const badge = root.find(card, "languageBadge")
+        root.check(badge.visible && badge.text.length > 0 && !badge.text.includes("ES"), "auto before detection")
         card.frame = message
+        root.check(badge.text.includes("ES"), "show detected language")
         const words = root.find(card, "transcript")
         root.check(words.textFormat === TextEdit.PlainText && words.text === markup, "plain text")
         card.frame = root.snapshot("listening", "Replacement")
@@ -87,6 +91,7 @@ ShellRoot {
         const phase = Quickshell.env("PHASE") || "listening"
         const text = Quickshell.env("WORDS") || "Nos vemos mañana a las nueve en la plaza. Llevaré café para todos."
         card.frame = root.snapshot(phase, Quickshell.env("EMPTY") ? "" : text)
+        root.find(card, "voiceHistory").history = [0.05, 0.12, 0.31, 0.73, 0.56, 0.17, 0.1, 0.35, 0.8, 0.5, 0.45, 0.3, 0.13, 0.24, 0.59, 0.31, 0.13]
       } else {
         stop()
         card.grabToImage(result => {

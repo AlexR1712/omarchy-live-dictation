@@ -67,3 +67,22 @@ sleep .3
 wl-paste -n | cmp expected -
 cmp expected received
 echo "Clipboard and terminal text both match the completed transcript."
+
+# The same utterance through the shortcut path should land without a click.
+# Read only the new bytes written to the same terminal.
+offset=$(wc -c <expected)
+wl-copy 'before automatic delivery'
+"$bin" toggle --auto-paste
+for i in {1..80}; do
+    "$bin" status | jq -e '.state=="listening" and .auto_paste' >/dev/null && break
+    sleep .05
+done
+"$bin" toggle
+for i in {1..200}; do
+    "$bin" status | jq -e '.state=="idle"' >/dev/null && break
+    sleep .05
+done
+sleep .3
+wl-paste -n | cmp expected -
+tail -c "+$((offset + 1))" received | cmp expected -
+echo "Automatic delivery pasted exactly once."

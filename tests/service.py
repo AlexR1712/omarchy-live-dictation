@@ -103,6 +103,72 @@ class Service(unittest.TestCase):
         self.assertEqual(self.status()["state"], "idle")
 
     @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
+    def test_switch_within_one_recording(self):
+        for first, second, short in (("es", "en", False), ("en", "es", False), ("es", "en", True)):
+            with self.subTest(first=first, short=short):
+                mixed = self.root / f"{first}-{second}-{short}.wav"
+                # Keep about 320 ms of silence between the phrases in the short case.
+                join = ("[0:a]atrim=end=7.03,asetpts=PTS-STARTPTS[s];"
+                        "[1:a]atrim=start=0.98,asetpts=PTS-STARTPTS[e];[s][e]" if short else "[0:a][1:a]")
+                subprocess.run(["ffmpeg", "-loglevel", "error", "-i", Path(FIXTURES) / f"{first}.wav",
+                                "-i", Path(FIXTURES) / f"{second}.wav", "-filter_complex",
+                                join + "concat=n=2:v=0:a=1", mixed], check=True)
+                frames = list(map(json.loads, self.cli("transcribe", mixed, "--json").splitlines()))
+                detected = [f["language"] for f in frames if f["confirmed"]]
+                self.assertIn(first, detected)
+                self.assertEqual(detected[-1], second)
+                text = frames[-1]["text"].lower()
+                self.assertIn("when you call someone", text)
+                self.assertIn("sistema solar", text)
+                self.assertEqual(text.count("aristarco"), 1)
+                self.assertEqual(text.count("satellite"), 1)
+                self.assertEqual(text.index("aristarco") < text.index("satellite"), first == "es")
+
+    @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
+    def test_shortcuts(self):
+        self.launch()
+        adapter = BIN.parents[2] / "share/omarchy-dictation-live-dictation"
+        self.env["PATH"] = f"{BIN.parent}:{self.env['PATH']}"
+        self.env["XDG_CONFIG_HOME"] = str(self.root / "config")
+        pcm = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i",
+                                      Path(FIXTURES) / "en.wav", "-f", "s16le", "-"])
+        (self.root / "pcm").write_bytes(pcm)
+        for case in ("cancel", "changed", "toggle", "hold", "review"):
+            with self.subTest(case=case):
+                self.focus(1)
+                (self.root / "sent").unlink(missing_ok=True)
+                (self.root / "deliveries").unlink(missing_ok=True)
+                (self.root / "clipboard").unlink(missing_ok=True)
+                if case == "review":
+                    flag = self.root / "config/live-dictation/review"
+                    flag.parent.mkdir(parents=True)
+                    flag.touch()
+                self.assertEqual(self.status()["language"], "auto")
+                action = "start" if case == "hold" else "toggle"
+                subprocess.run([adapter, action], check=True, env=self.env)
+                self.wait((self.root / "sent").exists)
+                state = self.status()
+                self.assertEqual(state["mode"], "auto")
+                self.assertEqual(state["auto_paste"], case != "review")
+                if case == "changed":
+                    self.focus(2)
+                subprocess.run([adapter, "stop" if case == "hold" else "toggle"], check=True, env=self.env)
+                if case == "cancel":
+                    self.cli("cancel")
+                if case in ("changed", "review"):
+                    result = self.until("completed")
+                    self.assertIn("satellite", result["text"].lower())
+                    self.assertEqual(bool(result["error"]), case == "changed")
+                    self.cli("dismiss")
+                self.until("idle")
+                if case in ("toggle", "hold"):
+                    self.assertEqual((self.root / "deliveries").read_text(), "pasted\n")
+                    self.assertIn("satellite", (self.root / "clipboard").read_text().lower())
+                else:
+                    self.assertFalse((self.root / "deliveries").exists())
+                    self.assertFalse((self.root / "clipboard").exists())
+
+    @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
     def test_languages_and_silence(self):
         for code in ("es", "en", "it", "pt"):
             with self.subTest(language=code):

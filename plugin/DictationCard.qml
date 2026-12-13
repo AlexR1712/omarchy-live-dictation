@@ -22,16 +22,18 @@ Rectangle {
   readonly property color accent: failed ? Commons.Color.urgent : Commons.Color.accent
   readonly property color ink: Commons.Color.popups.text
   readonly property color surface: Util.alpha(Commons.Color.popups.background, frosted ? 0.86 : 1)
-  readonly property int bottomGap: Style.space(68)
-  readonly property int paddingX: Style.space(22)
-  readonly property bool narrow: width < Style.space(465)
+  readonly property bool hasWords: !active || transcript.length > 0
+  readonly property int bottomGap: Style.space(40)
+  readonly property int paddingX: Style.space(active ? 14 : 22)
+  readonly property bool narrow: width < Style.space(active ? 280 : 465)
   signal request(string command)
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  implicitWidth: Style.space(554)
-  implicitHeight: content.implicitHeight + Style.space(24)
-  radius: Style.cornerRadius
+  implicitWidth: Style.space(active ? (hasWords ? 436 : 308) : 554)
+  Behavior on implicitWidth { NumberAnimation { duration: Style.duration(165); easing.type: Easing.OutCubic } }
+  implicitHeight: content.implicitHeight + Style.space(active ? (hasWords ? 18 : 10) : 24)
+  radius: active ? Math.min(height / 2, Style.space(26)) : Style.cornerRadius
   color: surface
   border.width: 1
   border.color: Util.alpha(accent, 0.55)
@@ -55,13 +57,15 @@ Rectangle {
   Column {
     id: content
     anchors.horizontalCenter: parent.horizontalCenter
-    y: Style.space(16)
+    y: Style.space(root.active ? (root.hasWords ? 13 : 5) : 16)
     width: Math.max(1, root.width - 2 * root.paddingX)
-    spacing: Style.space(10)
+    spacing: Style.space(root.active ? 5 : 10)
 
     Item {
-      width: parent.width
-      height: Math.min(Style.space(168), scroll.contentHeight)
+      visible: root.hasWords
+      anchors.horizontalCenter: parent.horizontalCenter
+      width: parent.width - (root.active ? Style.space(14) : 0)
+      height: Math.min(Style.space(root.active ? 84 : 168), scroll.contentHeight)
       Behavior on height { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
 
       Flickable {
@@ -102,7 +106,7 @@ Rectangle {
           width: Math.max(1, parent.width - Style.space(25))
           height: contentHeight
           font.family: "sans-serif"
-          font.pixelSize: Math.round(Style.font.display * 0.86)
+          font.pixelSize: Math.round(Style.font.display * (root.active ? 0.74 : 0.86))
           text: root.failed ? (root.problem || strings.t(root.phase + ".hint"))
             : root.transcript || strings.t(root.phase + ".hint", "")
           color: root.ink
@@ -163,7 +167,7 @@ Rectangle {
       color: root.ink
     }
 
-    Rectangle { width: parent.width; height: 1; color: Util.alpha(root.ink, 0.12) }
+    Rectangle { visible: !root.active; width: parent.width; height: 1; color: Util.alpha(root.ink, 0.12) }
 
     GridLayout {
       width: parent.width
@@ -175,16 +179,17 @@ Rectangle {
         spacing: Style.space(9)
         VoiceMark {
           id: mark
-          Layout.preferredWidth: Style.space(50)
+          Layout.preferredWidth: Style.space(root.active ? 42 : 50)
           Layout.preferredHeight: Layout.preferredWidth
-          Layout.leftMargin: -Style.space(10)
+          Layout.leftMargin: -Style.space(root.active ? 6 : 10)
           accent: root.accent
           phase: root.phase
           shown: root.shown
           level: root.frame?.level ?? 0
         }
         Text {
-          Layout.minimumWidth: Math.min(implicitWidth, Math.max(1, parent.width - Style.space(112)))
+          visible: !root.listening
+          Layout.minimumWidth: Math.min(implicitWidth, Math.max(1, parent.width - Style.space(120)))
           Layout.maximumWidth: implicitWidth
           textFormat: Text.PlainText
           text: strings.t(root.phase, "")
@@ -194,6 +199,35 @@ Rectangle {
           font.bold: true
           elide: Text.ElideRight
         }
+        Row {
+          id: waveform
+          objectName: "voiceHistory"
+          visible: root.listening && root.shown
+          spacing: Style.space(2)
+          height: Style.space(26)
+          property var history: []
+          property double session: root.frame?.session ?? -1
+          property double seq: root.frame?.seq ?? -1
+          onSessionChanged: history = []
+          onSeqChanged: {
+            if (!root.listening) return
+            history = history.slice(-16).concat([root.frame.level])
+          }
+          Repeater {
+            model: 17
+            Rectangle {
+              required property int index
+              width: Math.max(2, Style.space(3))
+              radius: width / 2
+              anchors.verticalCenter: parent.verticalCenter
+              readonly property real sample: waveform.history[waveform.history.length - 17 + index] ?? 0
+              height: Style.space(3 + 21 * sample)
+              opacity: 0.4 + 0.6 * (index / 16)
+              color: root.accent
+              Behavior on height { NumberAnimation { duration: Style.duration(85); easing.type: Easing.OutCubic } }
+            }
+          }
+        }
         Rectangle {
           visible: !!root.frame?.language && !root.failed
           implicitWidth: badge.implicitWidth + Style.space(14)
@@ -202,10 +236,13 @@ Rectangle {
           radius: Math.min(Style.cornerRadius, Style.space(4))
           Text {
             id: badge
+            objectName: "languageBadge"
             anchors.centerIn: parent
             textFormat: Text.PlainText
             readonly property string lang: root.frame?.language?.toUpperCase() ?? ""
-            text: root.frame?.confirmed ? lang : strings.t("pending").arg(lang)
+            text: root.frame?.automatic
+              ? (root.frame?.confirmed && lang !== "AUTO" ? strings.t("detected").arg(lang) : strings.t("auto"))
+              : lang
             color: root.ink
             font.family: Style.font.family
             font.pixelSize: Style.font.bodySmall
@@ -222,7 +259,10 @@ Rectangle {
         enabled: root.shown && !root.busy
         Button {
           objectName: "closeAction"
-          text: strings.t(root.active ? "cancel" : "dismiss")
+          text: root.active ? "" : strings.t("dismiss")
+          iconText: root.active ? "󰅖" : ""
+          tooltipText: root.active ? strings.t("cancel") : ""
+          horizontalPadding: Style.space(8)
           onClicked: root.request(root.active ? "cancel" : "dismiss")
         }
         Button {
@@ -235,11 +275,13 @@ Rectangle {
           objectName: "primaryAction"
           visible: root.listening || root.phase === "error" || (root.done && root.transcript.length > 0)
           readonly property string action: root.listening ? "stop" : !root.done ? "start" : root.frame?.canPaste ? "paste" : "copy"
-          text: strings.t(action)
+          text: action === "stop" ? "" : strings.t(action)
+          tooltipText: action === "stop" ? strings.t(root.frame?.autoPaste ? "stopPaste" : "stop") : ""
           iconText: action === "stop" ? "󰓛" : action === "start" ? "󰑓" : action === "copy" ? "󰆏" : ""
           fontSize: Style.font.subtitle
-          horizontalPadding: Style.space(14)
+          horizontalPadding: Style.space(root.active ? 9 : 14)
           verticalPadding: Style.space(8)
+          radius: root.active ? Math.min(width, height) / 2 : Style.cornerRadius
           background: Util.alpha(Commons.Color.accent, 0.22)
           foreground: root.ink
           onClicked: root.request(action)

@@ -1,6 +1,6 @@
 # Live dictation architecture
 
-The Rust binary provides a foreground service, short-lived command clients and stand-alone file transcription. The Omarchy service plugin starts a watcher when enabled. The watcher receives the same snapshots as a terminal client. Omarchy's stock dictation bindings call the installed `omarchy-dictation-live-dictation` adapter, a link to the binary.
+The Rust binary provides a foreground service, short-lived command clients and stand-alone file transcription. The Omarchy service plugin starts a watcher when enabled. The watcher receives the same snapshots as a terminal client. Omarchy's stock dictation bindings call the installed `omarchy-dictation-live-dictation` adapter, which passes `--auto-paste` on start or toggle unless review mode is configured.
 
 ```mermaid
 flowchart LR
@@ -13,7 +13,7 @@ flowchart LR
     Meter --> Service
     Service --> Watch[Quickshell overlay]
     Watch --> CLI
-    Service -->|Explicit delivery| Clipboard[Wayland clipboard]
+    Service -->|Guarded delivery| Clipboard[Wayland clipboard]
 ```
 
 ## Control protocol, version 1
@@ -28,12 +28,12 @@ The service owns `$XDG_RUNTIME_DIR/live-dictation/control.sock` (0600) under a p
 
 Use a new socket per command. Actions are listed in the [README](../README.md). Only the service control commands are available over IPC. A session guard rejects stale commands. The server returns a full JSON snapshot or a `rejected` message. A watcher receives an initial snapshot and remains connected for subsequent frames. Disconnecting leaves the current recording under explicit command control. The overlay clears the live indicator on disconnect and retries with backoff.
 
-Each snapshot carries `v`, `session`, `seq`, `event`, `state`, `text`, `final`, `language`, `confirmed`, `level`, `capture_ms`, `can_paste` and `error`. The sequence increases within a service lifetime. Take the first snapshot on reconnect as authoritative. For one connection, replace the displayed text with each newer snapshot. Never append partial strings. Render plain text.
+Each snapshot carries `v`, `session`, `seq`, `event`, `state`, `text`, `final`, `mode`, `language`, `auto_paste`, `confirmed`, `level`, `capture_ms`, `can_paste` and `error`. The sequence increases within a service lifetime. Take the first snapshot on reconnect as authoritative. For one connection, replace the displayed text with each newer snapshot. Never append partial strings. Render plain text.
 
 ## Lifecycle and resources
 
 - Idle, starting, listening, finalizing, then completed or error. Only one recording or refinement runs at a time. An explicit cancel drops the session's receiver, aborts capture and clears the snapshot. The child supervisor kills and reaps the recorder. Old inference cannot publish into a new session.
-- The controller runs on a Tokio current-thread runtime. One blocking decoder at a time holds the warmed model cache. A new engine borrows the models for each session. See [engine details](engine.md) for confidence thresholds, VAD, replay and memory bounds.
+- The controller runs on a Tokio current-thread runtime. A background worker warms the models at service startup without opening the microphone. One decoder at a time holds the cache. A new engine borrows the models for each session. See [engine details](engine.md) for confidence thresholds, VAD, replay and memory bounds.
 - The capture task reads signed mono 16 kHz PCM from `pw-record`. It queues at most 200 chunks of 640 samples each. Backpressure on live input reports an error. Files use an FFmpeg pipe and can wait for the decoder. Live capture finalizes at 120 seconds of audio. The watchdog limits capture to 125 seconds of wall time, silent pipes to 5 seconds without data and refinement to 30 seconds.
 - Meter frames contain a normalized RMS value, sampled at most once per 34 ms, and a Unix millisecond timestamp. A latest-value channel coalesces these frames. A separate 64-frame broadcast channel carries state and transcript changes. A lagging watcher disconnects and must resynchronize. The service admits up to 32 clients.
-- A completed result is available for five minutes. Delivery runs only on explicit Copy or Paste. Text reaches `wl-copy` through stdin. Paste rechecks the active window address and PID before dispatching `o.universal_paste`. Failure preserves the result for retry. A clipboard change may already have happened. The dispatcher cannot confirm receipt by an editor.
+- A completed result is available for five minutes. The default client requires explicit Copy or Paste. An `auto_paste` request on start or toggle enables a cancellable paste job on successful stop. Automatic delivery closes the overlay on success. The two-minute limit always triggers review. Text reaches `wl-copy` through stdin. Paste rechecks the active window address and PID before dispatching `o.universal_paste`. Failure preserves the result for retry. A clipboard change may already have happened. The dispatcher cannot confirm receipt by an editor.

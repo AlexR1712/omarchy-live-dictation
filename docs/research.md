@@ -30,3 +30,7 @@ Earlier conversational statements about exactly when an entire application must 
 ## Open decisions
 
 Supported versions beyond 4.6.1, distribution terms, broader speech evaluation and performance targets remain open. No commercial-license availability, upstream benchmark or feature parity is promised.
+
+## Shortcut interaction
+
+[Hex at 052ae25](https://github.com/anomalyco/hex/tree/052ae25d9447cf07989c53bf9e3c34b4c981383b) provided the reference for hold or toggle, delivery on stop and a compact [voice indicator](https://github.com/anomalyco/hex/blob/052ae25d9447cf07989c53bf9e3c34b4c981383b/src/dictation/indicator.rs). The Omarchy adapter uses the existing focus guard and the overlay expands to show the live transcript.

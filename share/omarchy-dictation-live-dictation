@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Only the global dictation shortcuts request automatic delivery.
+set -eu
+case ${1:-} in
+    start|toggle)
+        if [[ -e ${XDG_CONFIG_HOME:-$HOME/.config}/live-dictation/review ]]; then
+            exec live-dictation "$1"
+        fi
+        exec live-dictation "$1" --auto-paste ;;
+    stop) exec live-dictation stop ;;
+    *) exit 2 ;;
+esac

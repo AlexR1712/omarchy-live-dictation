@@ -82,6 +82,9 @@ impl Language {
 struct Start {
     #[command(flatten)]
     guard: Guard,
+    /// Paste the final text on stop if the original window is still focused
+    #[arg(long)]
+    auto_paste: bool,
     #[arg(long)]
     language: Option<Language>,
 }
@@ -109,6 +112,8 @@ enum Action {
 
 #[derive(Serialize, Deserialize)]
 struct Request {
+    #[serde(default)]
+    auto_paste: bool,
     action: Action,
     session: Option<u64>,
     language: Option<Language>,
@@ -138,7 +143,9 @@ fn millis() -> u64 {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     use Command::*;
-    let (action, session, language) = match Cli::parse().command {
+    let command = Cli::parse().command;
+    let auto_paste = matches!(&command, Start(a) | Toggle(a) if a.auto_paste);
+    let (action, session, language) = match command {
         Serve { language } => return ipc::serve(language).await,
         Transcribe {
             file,
@@ -156,6 +163,7 @@ async fn main() -> Result<()> {
         Dismiss(g) => (Action::Dismiss, g.session, None),
     };
     ipc::client(Request {
+        auto_paste,
         action,
         session,
         language,

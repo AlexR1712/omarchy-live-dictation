@@ -6,9 +6,11 @@ The recognition worker accepts signed 16-bit mono PCM at 16 kHz. It verifies the
 
 [tinyasr at 70ba462](https://github.com/dkaraush/tinyasr/blob/70ba462fabf7683f1da0252f8223a94396aca4f6/src/lib.rs) loads the four-language Zipformer2 recognizer and Silero VAD. Its [Session](https://github.com/dkaraush/tinyasr/blob/70ba462fabf7683f1da0252f8223a94396aca4f6/src/session.rs) borrows those models. Each partial replaces the previous provisional suffix. Commits advance a byte boundary in the assembled UTF-8 string. We preserve punctuation, capitalization and word join flags. Stopping calls Session::finish and returns only committed text.
 
-One worker serializes a session's decisions. If the route changes, it drops the previous decoder and transcript, starts a new session with the same models and replays all buffered samples, including silence. Only the resulting snapshot goes to the caller. Even a previously committed sentence may change during a replay.
+Auto starts each phrase with all four languages enabled. The last confirmed language is a hint to the provisional stream. The mode remains Auto throughout. After tinylid confirms a language, the engine replays only the active phrase in that language. Manual selections stay fixed.
 
-The engine enforces a two-minute limit, or 1,920,000 samples. Automatic mode keeps up to 7.68 MB of normalized PCM for replay plus approximately 30 seconds of speech for language identification. This excludes model memory, decoder state, allocator overhead and temporary inference buffers. After the ten-second check confirms a language the replay buffer is released. Dropping the engine releases all session state.
+A pause of 640 ms or longer after at least 250 ms of speech finishes the phrase. The engine retains that text, resets detection and starts a fresh decoder for the next phrase. A shorter gap of at least 128 ms after one second of speech is a possible switch. The detector checks the following 1.5 seconds of voiced audio and can retry after two seconds. A confident switch splits at the middle of the original gap. The recognizer refines the earlier part in its original language and replays the later part separately. This heuristic does not guarantee recognition of individual foreign words or seamless switches without a pause.
+
+The engine enforces a two-minute limit, or 1,920,000 samples. Automatic mode keeps up to 7.68 MB of normalized PCM for replay plus approximately 30 seconds of speech for language identification. This excludes model memory, decoder state, allocator overhead and temporary inference buffers. A phrase boundary clears the replay buffer. Short-gap detection uses the first 30 seconds of speech per phrase. Dropping the engine releases all session state.
 
 ## Automatic mode
 
@@ -21,7 +23,7 @@ We checked the routing rules against Telegram Android revision 4a0740d. The rele
 | 5 seconds | 60% |
 | 10 seconds | 50% |
 
-At these checkpoints, [tinylid at 64739ce](https://github.com/dkaraush/tinylid/blob/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f/src/lib.rs) predicts in fast mode. Its restrict method redistributes unsupported languages' probability mass to related allowed languages or the other class. Changing an already confirmed language requires at least 80%. This is whole-session detection. It can misclassify mixed speech, related languages or very short clips.
+At these checkpoints, [tinylid at 64739ce](https://github.com/dkaraush/tinylid/blob/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f/src/lib.rs) predicts in fast mode. Its restrict method redistributes unsupported languages' probability mass to related allowed languages or the other class. A scheduled correction within a phrase needs at least 80%. A short-gap switch needs 85% initially or 75% with two seconds of evidence. It can misclassify mixed speech, related languages or very short clips.
 
 Our timing uses [Silero VAD](https://github.com/dkaraush/tinyasr/blob/70ba462fabf7683f1da0252f8223a94396aca4f6/src/vad.rs) on 512-sample frames with a 0.5 threshold and up to 128 ms of preceding audio per onset. Telegram uses a noise-floor estimate. An unconfirmed route also gets a check after half a second of silence if at least one second of speech has accumulated and at least half a second is new.
 

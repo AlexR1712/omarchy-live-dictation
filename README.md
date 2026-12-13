@@ -2,7 +2,7 @@
 
 ![Live Spanish transcript in the Omarchy overlay](docs/overlay.png)
 
-Dictate into a compact overlay on the focused monitor. Watch the words change as you speak, stop to refine them, then choose **Copy**, **Paste**, or **Close**. Recognition runs locally in English, Spanish, Italian and Portuguese. The overlay leaves keyboard focus with the destination app.
+Dictate into a compact overlay on the focused monitor. Speak, stop and let the Omarchy shortcut paste the final text into the original window. Launch from the app menu to review before pasting. Recognition runs locally in English, Spanish, Italian and Portuguese. The overlay leaves keyboard focus with the destination app.
 
 This is a working preview tested on Omarchy 4.6.1. [Validation](docs/validation.md) covers the tests run and the remaining hardware and shortcut checks. The screenshot uses sample text.
 
@@ -17,7 +17,7 @@ scripts/desktop install
 
 The first command downloads and verifies the [models](docs/models.md). The second fetches pinned Rust sources, builds the release binary, adds the **Live Dictation** launcher, enables the shell plugin and starts a systemd user service at graphical login. No root privileges are needed. The microphone opens only during recording. Your existing dictation backend stays selected.
 
-Open the destination app and launch **Live Dictation** with **Super + Space**. Wait for **Listening** before speaking, especially on the first use while models load. The language badge shows a question mark until confirmed. Select **Stop** to review the result. **Cancel** discards a recording or pending refinement.
+Open the destination app and launch **Live Dictation** with **Super + Space**. Wait for the live microphone and level meter. **Auto** means language detection is on. **Auto · ES** means Spanish was detected for the current phrase. You can switch languages after a pause. Select the square to finish or the × to discard.
 
 ### Optional global shortcuts
 
@@ -28,7 +28,14 @@ Run `scripts/desktop select` to make Live Dictation the default. Omarchy stops t
 | Alt + Space | Start or finish dictation |
 | Hold Right Alt | Record while held, release to finish. On AltGr layouts Omarchy may delay activation. |
 
-For a personal binding, invoke `live-dictation toggle` directly. For example, add this to your Omarchy Lua bindings with a free key combination.
+The shortcut adapter requests automatic paste. If focus changes or delivery fails, the text stays available for review. To always review, create the file `~/.config/live-dictation/review` with the commands below. Remove that file to restore automatic paste.
+
+```sh
+mkdir -p ~/.config/live-dictation
+touch ~/.config/live-dictation/review
+```
+
+For a personal binding with manual review, invoke `live-dictation toggle` directly. For example, add this to your Omarchy Lua bindings with a free key combination.
 
 ```lua
 o.bind("SUPER + SHIFT + D", "Live dictation", "live-dictation toggle")
@@ -39,7 +46,7 @@ o.bind("SUPER + SHIFT + D", "Live dictation", "live-dictation toggle")
 | Command | Purpose |
 | --- | --- |
 | `live-dictation start --language es` | Choose `auto`, `en`, `es`, `it` or `pt` for one session. The default is automatic. |
-| `live-dictation toggle` | Start or stop |
+| `live-dictation toggle` | Start or stop. Add `--auto-paste` to the starting command for guarded automatic paste. |
 | `live-dictation stop` | Stop capture and refine the text |
 | `live-dictation cancel` | Discard the current session |
 | `live-dictation copy` / `paste` | Deliver a completed transcript once |
@@ -49,8 +56,8 @@ o.bind("SUPER + SHIFT + D", "Live dictation", "live-dictation toggle")
 
 ### Privacy and limits
 
-- [tinyasr and tinylid](docs/engine.md) run on the CPU. Automatic detection starts in Spanish or the last confidently detected language and can replay speech after a language change. It detects one language for the session.
-- Recordings finalize at two minutes. Results clear after five minutes, on dismissal, on successful delivery or when a new session begins. The service keeps audio and text in memory and saves only the last confident language as dictation data. No automatic paste or transcription history.
+- [tinyasr and tinylid](docs/engine.md) run on the CPU. In Auto, each phrase starts with all four languages available. A brief pause between languages helps preserve the boundary. A change in the middle of a word or a single borrowed word can still be misheard.
+- Recordings finalize for manual review at two minutes. Results clear after five minutes, on dismissal, on successful delivery or when a new session begins. The service keeps audio and text in memory and saves only the last confident language as dictation data. It keeps no transcript history.
 - Copy and Paste replace the clipboard. Clipboard history tools can retain the text. Paste checks the original Hyprland window and process before copying and again before requesting Omarchy's universal paste. It cannot verify the original field or tab within a window, or eliminate a race with a focus change. Use Copy when unsure.
 - Stop or cancel before locking the desktop. Locking the screen or disconnecting the overlay does not cancel the service.
 

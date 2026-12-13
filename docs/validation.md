@@ -29,6 +29,8 @@ The Wayland check briefly shows an overlay. Keep the focused window and monitor 
 
 - Four engine unit tests passed for confidence thresholds, stop fallback, partial revisions, punctuation and invalid languages. Formatting and Clippy passed for this crate. The pinned tinyasr source emits an upstream unused-field warning.
 - Model setup passed checksum, failure, cleanup, recovery and repeat-install checks. Service tests passed for four languages, silence, missing and damaged models, private socket permissions, duplicate service refusal, microphone failure, guarded actions, cancellation, child cleanup, snapshots, clipboard failures, changed focus and single delivery.
+- The bilingual check concatenated the Spanish and English clips in both orders, then repeated Spanish to English with the silence trimmed to about 320 ms. It checks both language decisions, phrase order, and words on both sides of the switch. Each clip has a different speaker. These tests do not establish single-speaker accuracy.
+- Both shortcut modes pasted once with the original window focused. Cancellation, review mode and a changed target kept the clipboard untouched in the simulated service tests.
 - PipeWire routed a Spanish clip in real time between two isolated ports. The service emitted nonzero levels, revised text and a confirmed Spanish result. A separate English run used the user-installed plugin, backend adapter and a temporary service with an isolated PipeWire recorder. The overlay stayed on the focused monitor, retained window focus and disappeared on dismissal. Neither test sampled physical microphones.
 - The Quickshell preview tested markup as plain text, malformed and stale frames, replacement, control actions and opaque fallback. Inspected dark, light, right-to-left and long text previews. The Wayland smoke test exercised disconnect, reconnect and dismissal. The installed plugin loaded a watcher in the running Omarchy shell.
 - In isolated headless Sway, a real Wayland clipboard and a disposable foot terminal received exactly the final transcript. The test adapts Hyprland's active-window query and universal paste to Sway and wtype. It does not execute the live desktop's Hyprland key dispatch.
@@ -36,14 +38,14 @@ The Wayland check briefly shows an overlay. Keep the focused window and monitor 
 
 ## File inference measurements
 
-One local release CLI run per clip, automatic mode starting in Spanish, no pacing. Times are measured from the start of the file command, including model loading and FFmpeg startup. First update is the first partial JSON frame. Peak RSS uses Linux wait4 resource usage. The ratio divides total processing time by clip duration. These are observations on four read-speech examples, not a microphone latency or accuracy benchmark.
+One local release CLI run per clip, automatic mode with all four languages available, no pacing. Times are measured from the start of the file command, including model loading and FFmpeg startup. First update is the first partial JSON frame. Peak RSS uses Linux wait4 resource usage. The ratio divides total processing time by clip duration. These are observations on four read-speech examples, not a microphone latency or accuracy benchmark.
 
 | Detected language | Audio | First update | Final | Ratio | Peak RSS |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Spanish | 8.40 s | 331 ms | 1.54 s | 0.18 | 117 MiB |
-| English | 6.54 s | 729 ms | 1.37 s | 0.21 | 119 MiB |
-| Italian | 15.84 s | 324 ms | 4.96 s | 0.31 | 133 MiB |
-| Portuguese | 11.82 s | 318 ms | 3.34 s | 0.28 | 131 MiB |
+| Spanish | 8.40 s | 369 ms | 2.01 s | 0.24 | 119 MiB |
+| English | 6.54 s | 332 ms | 1.51 s | 0.23 | 120 MiB |
+| Italian | 15.84 s | 353 ms | 5.22 s | 0.33 | 132 MiB |
+| Portuguese | 11.82 s | 358 ms | 3.57 s | 0.30 | 134 MiB |
 
 All four languages were correctly confirmed. Spanish preserved the name Aristarco. English contracted “you are” to “you're”. Portuguese had wording errors in the second clause.
 

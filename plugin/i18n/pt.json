@@ -11,11 +11,13 @@
   "completed.hint": "Não foi detetada voz.",
   "error.hint": "Verifique o microfone e os modelos.",
   "disconnected.hint": "Perdeu a ligação a Live Dictation. A restabelecer…",
-  "pending": "%1 ?",
   "cancel": "Cancelar",
   "dismiss": "Fechar",
   "stop": "Parar",
   "copy": "Copiar",
   "paste": "Colar",
-  "start": "Repetir"
+  "start": "Repetir",
+  "auto": "Auto",
+  "detected": "Auto · %1",
+  "stopPaste": "Parar e colar"
 }

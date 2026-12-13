@@ -24,12 +24,22 @@ pub enum Event {
     Level(f32, u64),
     Partial(Update),
     Finished(Result<Update>),
+    Delivered(Result<()>),
 }
 
 // An explicit End distinguishes stop from producer failure or cancellation.
 enum Input {
     Samples(Vec<i16>),
     End,
+}
+
+// A logarithmic meter keeps quieter voices readable. Remove any DC offset.
+fn meter(pcm: &[i16]) -> f32 {
+    let count = pcm.len() as f32;
+    let mean = pcm.iter().map(|&x| x as f32).sum::<f32>() / count;
+    let power = pcm.iter().map(|&x| (x as f32 - mean).powi(2)).sum::<f32>() / count;
+    let db = 10. * (power.max(1.) / 32768_f32.powi(2)).log10();
+    ((db + 50.) / 38.).clamp(0., 1.)
 }
 
 pub async fn run(
@@ -189,8 +199,7 @@ pub async fn run(
         pcm.truncate(MAX_SAMPLES - total);
         total += pcm.len();
         if last.is_none_or(|t: Instant| t.elapsed() >= Duration::from_millis(34)) {
-            let power = pcm.iter().map(|x| (*x as f32).powi(2)).sum::<f32>() / pcm.len() as f32;
-            let level = (power.sqrt() / 6000.).min(1.);
+            let level = meter(&pcm);
             let _ = events.try_send(Event::Level(level, millis()));
             last = Some(Instant::now());
         }
@@ -212,11 +221,23 @@ pub async fn run(
     worker.await?
 }
 
+pub fn warm_up(language: Language) {
+    tokio::task::spawn_blocking(move || {
+        let mut cache = MODELS.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.is_none()
+            && let Ok(path) = models()
+            && let Ok(model) = Models::load(&path, language.code())
+        {
+            *cache = Some((model, language == Language::Auto));
+        }
+    });
+}
+
 pub async fn transcribe(path: PathBuf, language: Language, json: bool) -> Result<()> {
     let (_stop, rx) = oneshot::channel();
     let (tx, mut updates) = mpsc::channel(16);
     let start = Instant::now();
-    let mut task = tokio::spawn(run(language, "es".into(), Some(path), rx, tx));
+    let mut task = tokio::spawn(run(language, String::new(), Some(path), rx, tx));
     let print = |u: Update, done: bool| {
         if json {
             println!(

@@ -28,11 +28,13 @@ pub struct Snapshot {
     state: State,
     text: String,
     language: String,
+    mode: &'static str,
     confirmed: bool,
     level: f32,
     capture_ms: u64,
     error: String,
     can_paste: bool,
+    auto_paste: bool,
     #[serde(rename = "final")]
     is_final: bool,
 }
@@ -78,10 +80,12 @@ impl Service {
             .ok()
             .and_then(|p| fs::read_to_string(p).ok())
             .filter(|s| matches!(s.as_str(), "en" | "es" | "it" | "pt"))
-            .unwrap_or_else(|| "es".into());
+            .unwrap_or_default();
         let snapshot = Snapshot {
             v: 1,
             session: millis(),
+            mode: default.code(),
+            language: default.code().into(),
             event: "snapshot",
             ..Default::default()
         };
@@ -116,6 +120,8 @@ impl Service {
             state,
             v: 1,
             session: self.snapshot.session,
+            mode: self.default.code(),
+            language: self.default.code().into(),
             seq: self.snapshot.seq,
             ..Default::default()
         };
@@ -134,15 +140,13 @@ impl Service {
         self.publish("state");
     }
 
-    async fn begin(&mut self, language: Language) {
+    async fn begin(&mut self, language: Language, auto_paste: bool) {
         self.reset(State::Starting);
         self.snapshot.session = (self.snapshot.session + 1).max(millis());
         self.auto = language == Language::Auto;
-        self.snapshot.language = if self.auto {
-            self.last.clone()
-        } else {
-            language.code().into()
-        };
+        self.snapshot.auto_paste = auto_paste;
+        self.snapshot.mode = language.code();
+        self.snapshot.language = language.code().into();
         self.snapshot.confirmed = !self.auto;
         self.publish("state");
         self.target = delivery::focused().await;
@@ -161,6 +165,41 @@ impl Service {
         self.deadline = Some(Instant::now() + Duration::from_secs(125));
     }
 
+    fn review(&mut self) {
+        self.job = None;
+        self.snapshot.state = State::Completed;
+        self.snapshot.is_final = true;
+        self.snapshot.level = 0.;
+        self.snapshot.can_paste = self.target.is_some();
+        self.deadline = Some(Instant::now() + Duration::from_secs(300));
+        self.publish("completed");
+    }
+
+    fn paste_or_review(&mut self) {
+        let Some(window) = self.target.clone().filter(|_| self.snapshot.auto_paste) else {
+            return self.review();
+        };
+        // Keep delivery inside the cancellable job. A new socket connection
+        // must never restart delivery or discard a clipboard error.
+        let (tx, updates) = mpsc::channel(1);
+        let text = self.snapshot.text.clone();
+        let handle = tokio::spawn(async move {
+            let result = timeout(
+                Duration::from_secs(3),
+                delivery::deliver(&text, true, Some(&window)),
+            )
+            .await
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("Clipboard timed out")));
+            let _ = tx.send(Event::Delivered(result)).await;
+        });
+        self.job = Some(Recording {
+            handle,
+            stop: None,
+            updates,
+        });
+        self.deadline = Some(Instant::now() + Duration::from_secs(5));
+    }
+
     pub async fn command(&mut self, request: Request) -> Result<()> {
         use Action::*;
         use State::*;
@@ -171,7 +210,8 @@ impl Service {
         match request.action {
             Watch | Status => {}
             Toggle | Start if self.job.is_none() => {
-                self.begin(request.language.unwrap_or(self.default)).await
+                self.begin(request.language.unwrap_or(self.default), request.auto_paste)
+                    .await
             }
             Start => bail!("Dictation is busy"),
             Stop | Toggle => {
@@ -242,7 +282,16 @@ impl Service {
         match event {
             Err(_) => self.fail("Dictation timed out".into()),
             Ok(None) => self.fail("Recognition worker disconnected".into()),
-            Ok(Some(Event::Limit)) if self.snapshot.state != Finalizing => {
+            Ok(Some(Event::Delivered(Ok(())))) => {
+                self.reset(Idle);
+                self.publish("state");
+            }
+            Ok(Some(Event::Delivered(Err(error)))) => {
+                self.snapshot.error = error.to_string();
+                self.review();
+            }
+            Ok(Some(Event::Limit)) => {
+                self.snapshot.auto_paste = false;
                 self.job.as_mut().unwrap().stop.take();
                 self.finalizing();
             }
@@ -272,14 +321,8 @@ impl Service {
                         let _ = fs::create_dir_all(dir).and_then(|_| fs::write(path, &self.last));
                     }
                 }
-                self.job = None;
                 self.snapshot.update(u);
-                self.snapshot.state = Completed;
-                self.snapshot.is_final = true;
-                self.snapshot.level = 0.;
-                self.snapshot.can_paste = self.target.is_some();
-                self.deadline = Some(Instant::now() + Duration::from_secs(300));
-                self.publish("completed");
+                self.paste_or_review();
             }
             _ => {}
         }

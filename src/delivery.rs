@@ -6,7 +6,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-#[derive(Deserialize, PartialEq, Eq)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 pub struct Window {
     address: String,
     pid: i64,
