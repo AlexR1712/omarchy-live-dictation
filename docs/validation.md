@@ -95,7 +95,7 @@ The offscreen gallery covers 26 states and edge cases including silence, manual 
 
 ## Demo timings
 
-The [demo](demo.mp4) shows medians from seven runs of its 2.30-second English voice clip on a Ryzen 7 5800X. After one warm-up run, the engine received 40 ms blocks at playback speed in Auto mode with the models already loaded.
+The [demo](../README.md#demo) shows medians from seven runs of its 2.30-second English voice clip on a Ryzen 7 5800X. After one warm-up run, the engine received 40 ms blocks at playback speed in Auto mode with the models already loaded.
 
 | Measurement | Median | What the timer covers |
 | --- | ---: | --- |

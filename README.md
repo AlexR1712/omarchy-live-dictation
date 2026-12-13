@@ -2,11 +2,19 @@
 
 Dictate into the focused app and see your words as you speak. Live Dictation runs offline on your CPU and detects English, Spanish, Italian and Portuguese automatically.
 
-**[▶ Watch the demo (36 seconds, MP4)](docs/demo.mp4)** · [Install](#install) · [Upgrade](#upgrade) · [Uninstall](#uninstall) · [Contribute](CONTRIBUTING.md)
+[Install](#install) · [Upgrade](#upgrade) · [Uninstall](#uninstall) · [Contribute](CONTRIBUTING.md)
 
-[![Watch the demo of Live Dictation switching from English to Spanish in a single Alt + Space session](docs/demo.webp)](docs/demo.mp4)
+## Demo
 
-The scripted demo uses synthetic speech to show both [keyboard shortcuts](#dictate) and automatic language switching. It ends with memory use and [recognition timings](docs/validation.md#demo-timings).
+Unmute the 36-second demo to hear the switch from English to Spanish in a single dictation session.
+
+https://github.com/user-attachments/assets/660ba6b2-c9fa-4e1c-a8d3-c25dc1c85f8e
+
+[Download MP4 (3.6 MiB)](docs/demo.mp4) · [Keyboard shortcuts](#dictate) · [Recognition timings](docs/validation.md#demo-timings)
+
+The demo uses scripted text and synthetic speech to show both shortcuts and automatic language detection.
+
+## Features
 
 **Four languages in 44.5 MiB on disk.** That includes the app, the Omarchy overlay and all three models. The models alone take 41.5 MiB, about **71% less storage** than the Whisper Base English model in Omarchy’s default Voxtype setup. [See the model comparison and RAM measurements](docs/validation.md#resource-footprint).
 
