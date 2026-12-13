@@ -6,7 +6,7 @@ The [GNU GPL version 3 or later](../LICENSE) covers the original Rust service, Q
 
 The executable links [tinyasr](https://github.com/dkaraush/tinyasr/blob/70ba462fabf7683f1da0252f8223a94396aca4f6/Cargo.toml) and [tinylid](https://github.com/dkaraush/tinylid/blob/64739ceb84a49d2b57bf2b017ac5a70cb6659a4f/Cargo.toml). Both declare `GPL-3.0-or-later`. Using the same terms for Live Dictation lets recipients modify and redistribute the combined program under one license.
 
-The [notices](../THIRD-PARTY-NOTICES.txt) cover both pinned libraries and all 50 registry packages in the reviewed [lockfile](../Cargo.lock), including build tools and target-specific packages. Each registry package offers MIT terms. We use that option, including for the older `MIT/Apache-2.0` declaration in `version_check`. The [Unicode license](https://www.unicode.org/license.txt) also applies to `unicode-ident`. Run `live-dictation license` to read the embedded texts without connecting to the service.
+The [notices](../THIRD-PARTY-NOTICES.txt) cover both pinned libraries and all registry packages in the reviewed [lockfile](../Cargo.lock), including build tools and target-specific packages. We use the MIT option for each registry package. The [Unicode license](https://www.unicode.org/license.txt) also applies to `unicode-ident`. Run `live-dictation license` to read the embedded texts without connecting to the service.
 
 After changing dependencies, review their license files and source headers, including any additional credits. Update [scripts/notices](../scripts/notices) for new terms or source notices, then compare the regenerated inventory with the committed one. Cargo may download crates for other targets.
 
