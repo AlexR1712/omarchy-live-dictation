@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# The installer and update ZIP place the contents of plugin/ beside the manifest.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+jq -e '
+    if .entryPoints.service != "plugin/Service.qml" then
+        error("Unexpected Live Dictation service path")
+    else
+        .entryPoints.service = "Service.qml"
+    end
+' manifest.json

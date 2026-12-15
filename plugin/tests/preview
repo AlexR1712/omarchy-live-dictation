@@ -3,7 +3,7 @@
 set -euo pipefail
 export OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
 plugin=$(realpath "$(dirname "$0")/..")
-omarchy plugin validate "$plugin"
+omarchy plugin validate "$plugin/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/shell" "$work/.config/omarchy" "$work/.local/state/omarchy/current"

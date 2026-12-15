@@ -34,7 +34,7 @@ Run the packaged `live-dictation license` and verify the GPL and [Cargo notices]
 
 ## Signed desktop updates
 
-The [Release workflow](../.github/workflows/release.yml) publishes Linux x86_64 builds. Bump the version in Cargo.toml, Cargo.lock and plugin/manifest.json together. Run the fixture suite and `tests/desktop`. Merge the reviewed commit to `main`, then push a new stable tag of the form `vX.Y.Z` on that commit. A tag push starts publication. Never reuse an existing version or publish an empty release first.
+The [Release workflow](../.github/workflows/release.yml) publishes Linux x86_64 builds. Bump the version in Cargo.toml, Cargo.lock and manifest.json together. Run the fixture suite and `tests/desktop`. Merge the reviewed commit to `main`, then push a new stable tag of the form `vX.Y.Z` on that commit. A tag push starts publication. Never reuse an existing version or publish an empty release first.
 
 The workflow runs the [test suite](../.github/workflows/test.yml) and builds from a fresh extraction of the corresponding-source archive with offline Cargo and an empty cache. Only the publishing job can write releases. It checks the tag commit against `main`, signs the ZIP and SHA-256 manifest, verifies both signatures against `share/release-signers`, then publishes all five assets together. The source archive includes Cargo vendor files, pinned recognition sources, toolchain notices and build scripts. It excludes the demo media, model weights and recordings.
 

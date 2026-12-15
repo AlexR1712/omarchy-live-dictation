@@ -31,7 +31,10 @@ install)
     for tool in omarchy omarchy-shell gum omarchy-launch-floating-terminal-with-presentation pw-record wl-copy hyprctl jq systemctl python3 ssh-keygen notify-send flock curl; do
         command -v "$tool" >/dev/null || fail "Missing $tool"
     done
-    omarchy plugin validate plugin
+    omarchy plugin validate .
+    manifest=$(mktemp)
+    trap 'rm -f -- "$manifest"' EXIT
+    scripts/installed-manifest > "$manifest"
     scripts/models --check || fail 'Run scripts/models first.'
     if ! cargo --version >/dev/null 2>&1 && [[ -x $HOME/.cargo/bin/cargo ]]; then
         export PATH="$HOME/.cargo/bin:$PATH"
@@ -85,7 +88,7 @@ install)
     install -m644 share/live-dictation.service "$unit"
     install -m644 plugin/i18n/*.json "$plugin/i18n/"
     install -m644 plugin/*.qml plugin/*.js "$plugin/"
-    install -m644 plugin/manifest.json "$plugin/"
+    install -m644 "$manifest" "$plugin/manifest.json"
     systemctl --user daemon-reload
     systemctl --user enable live-dictation.service
     systemctl --user restart live-dictation.service

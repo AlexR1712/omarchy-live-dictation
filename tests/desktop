@@ -35,7 +35,7 @@ set -eu
 case "$1 $2" in
   'restart shell') echo restarted >> "$HOME/restarts" ;;
   'plugin validate') omarchy-plugin-validate "$3" ;;
-  'plugin enable') test -f "$HOME/.config/omarchy/plugins/$3/manifest.json" ;;
+  'plugin enable') omarchy-plugin-validate "$HOME/.config/omarchy/plugins/$3" ;;
   'plugin remove') mv "$HOME/.config/omarchy/plugins/$3" "$HOME/.config/omarchy/backup-$$" ;;
   *) exit 1 ;;
 esac

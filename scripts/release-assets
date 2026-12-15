@@ -10,7 +10,7 @@ fi
 git diff --quiet HEAD -- || { echo 'Commit tracked changes before packaging.' >&2; exit 1; }
 scripts/sources
 version=$(cargo metadata --format-version 1 --no-deps --locked | jq -er '.packages[] | select(.name == "live-dictation") | .version')
-if [[ v$version != "$tag" || $(jq -r .version plugin/manifest.json) != "$version" ]]; then
+if [[ v$version != "$tag" || $(jq -r .version manifest.json) != "$version" ]]; then
     echo 'Tag, Cargo and plugin versions must agree.' >&2
     exit 1
 fi
@@ -21,7 +21,7 @@ out=$PWD/target/release-assets
 name=live-dictation-$tag
 root=$work/$name
 mkdir -p "$root"/{.cargo,.deps,rust-notices}
-git archive HEAD -- . ':!docs/demo.*' ':!docs/overlay.png' ':!docs/social-preview.png' | tar -xC "$root"
+git archive HEAD -- . ':!docs/demo.*' ':!preview.png' ':!docs/social-preview.png' | tar -xC "$root"
 for repo in tinyasr tinylid; do
     mkdir "$root/.deps/$repo"
     cp -R ".deps/$repo"/{Cargo.toml,LICENSE,README.md,src} "$root/.deps/$repo/"

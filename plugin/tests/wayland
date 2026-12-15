@@ -3,7 +3,7 @@
 set -euo pipefail
 export OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
 plugin=$(realpath "$(dirname "$0")/..")
-omarchy plugin validate "$plugin"
+omarchy plugin validate "$plugin/.."
 monitor=$(hyprctl monitors -j | jq -er '.[] | select(.focused and .dpmsStatus) | .name')
 focus=$(hyprctl activewindow -j | jq -er .address)
 

@@ -26,6 +26,8 @@ The demo uses scripted text and synthetic speech to show both shortcuts and auto
 
 ## Install
 
+**Manual setup required.** Use the steps below from a separate checkout. The marketplace manifest loads the overlay only. Running `omarchy plugin add` would reserve the plugin directory without installing the speech service or models, and the installer refuses to overwrite an existing plugin.
+
 Use a standard Omarchy session with Git, current stable Rust and Cargo, a linker, Bash, curl, gzip, jq, Python 3, OpenSSH, flock, notify-send, PipeWire, wl-clipboard and the Omarchy shell. The uninstaller uses Gum and Omarchy’s floating terminal. Make sure `~/.local/bin` is on the desktop session’s PATH. FFmpeg is optional for file transcription and tests.
 
 ```sh
