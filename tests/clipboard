@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # A real Wayland clipboard and a disposable terminal, isolated from the desktop.
 # Sway supplies the compositor, with a small shim for Omarchy's two dispatches.
+# Like a systemd service started before Hyprland exports its environment, the
+# service runs without the desktop variables. Clients forward their own.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bin=$PWD/target/release/live-dictation
+root=$PWD
+bin=$root/target/release/live-dictation
 input=$(realpath "${1:?Expected path to FLEURS en.wav}")
 export LIVE_DICTATION_MODELS=${LIVE_DICTATION_MODELS:-${XDG_DATA_HOME:-$HOME/.local/share}/live-dictation/models}
 work=$(mktemp -d)
@@ -28,9 +31,12 @@ done
 export SWAYSOCK="$work/sway-ipc.$UID.$sway.sock"
 export WAYLAND_DISPLAY=$(find "$work" -name 'wayland-*' -type s -print -quit)
 [[ -S "$WAYLAND_DISPLAY" && -S "$SWAYSOCK" ]] || { cat sway.log; exit 1; }
+# The shim reaches Sway only through the instance signature, as hyprctl does.
+export HYPRLAND_INSTANCE_SIGNATURE=${SWAYSOCK##*/}
 cat >hyprctl <<'SH'
 #!/bin/bash
 set -eu
+export SWAYSOCK=$XDG_RUNTIME_DIR/${HYPRLAND_INSTANCE_SIGNATURE:?}
 case "$*" in
     "activewindow -j") swaymsg -rt get_tree | jq -e '.. | objects | select(.focused and .pid) | {address:("0x"+(.id|tostring)),pid}' ;;
     "dispatch o.universal_paste") wtype -M ctrl -M shift -k v -m shift -m ctrl; echo ok ;;
@@ -47,7 +53,7 @@ SH
 chmod +x hyprctl pw-record
 foot --config=/dev/null sh -c 'stty raw -echo; cat > "$HOME/received"' >foot.log 2>&1 &
 terminal=$!
-"$bin" serve &
+env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK "$bin" serve &
 server=$!
 for i in {1..60}; do
     [[ -e received ]] && hyprctl activewindow -j >/dev/null && break
@@ -68,21 +74,32 @@ wl-paste -n | cmp expected -
 cmp expected received
 echo "Clipboard and terminal text both match the completed transcript."
 
-# The same utterance through the shortcut path should land without a click.
+# The same utterance through both shortcut paths should land without a click:
+# Alt + Space toggles, Right Alt starts on press and stops on release.
 # Read only the new bytes written to the same terminal.
-offset=$(wc -c <expected)
-wl-copy 'before automatic delivery'
-"$bin" toggle --auto-paste
-for i in {1..80}; do
-    "$bin" status | jq -e '.state=="listening" and .auto_paste' >/dev/null && break
-    sleep .05
+mkdir xdg
+adapter=(env PATH="${bin%/*}:$PATH" XDG_CONFIG_HOME="$work/xdg" "$root/share/omarchy-dictation-live-dictation")
+for keys in "toggle toggle" "start stop"; do
+    read -r begin end <<<"$keys"
+    offset=$(wc -c <received)
+    wl-copy 'before automatic delivery'
+    rm -f sent
+    "${adapter[@]}" "$begin"
+    for i in {1..80}; do
+        [[ -e sent ]] && "$bin" status | jq -e '.state=="listening" and .auto_paste' >/dev/null && break
+        sleep .05
+    done
+    "${adapter[@]}" "$end"
+    for i in {1..200}; do
+        "$bin" status | jq -e '.state=="idle" or .state=="completed"' >/dev/null && break
+        sleep .05
+    done
+    "$bin" status | jq -e '.state=="idle"' >/dev/null || {
+        "$bin" status | jq -c '{state, auto_paste, can_paste, error}' >&2
+        exit 1
+    }
+    sleep .3
+    wl-paste -n | cmp expected -
+    tail -c "+$((offset + 1))" received | cmp expected -
+    echo "Shortcut $begin/$end pasted exactly once."
 done
-"$bin" toggle
-for i in {1..200}; do
-    "$bin" status | jq -e '.state=="idle"' >/dev/null && break
-    sleep .05
-done
-sleep .3
-wl-paste -n | cmp expected -
-tail -c "+$((offset + 1))" received | cmp expected -
-echo "Automatic delivery pasted exactly once."
