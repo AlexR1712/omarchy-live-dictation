@@ -19,12 +19,17 @@ cat > "$work/pw-record" <<'WRAP'
 #!/usr/bin/env bash
 exec /usr/bin/pw-record --target=0 -P "{ node.name = \"$LD_NODE-rec\" }" "$@"
 WRAP
-chmod +x "$work/pw-record"
+export XDG_CONFIG_HOME="$work/config"
+mkdir -p "$XDG_CONFIG_HOME/live-dictation"
+touch "$XDG_CONFIG_HOME/live-dictation/microphone-allowed"
+printf '#!/bin/sh\nif [ "$2" = observing ]; then echo true; else echo false; fi\n' > "$work/omarchy-shell"
+printf '#!/bin/sh\necho b false\n' > "$work/busctl"
+chmod +x "$work/pw-record" "$work/omarchy-shell" "$work/busctl"
 PATH="$work:$PATH" "$bin" serve &
 server=$!
 for i in {1..50}; do [[ -S "$work/live-dictation/control.sock" ]] && break; sleep .05; done
 "$bin" start
-"$bin" watch >"$work/log" &
+"$bin" watch --include-text >"$work/log" &
 watcher=$!
 for i in {1..80}; do
   pw-link -i | grep -Fxq "$LD_NODE-rec:input_MONO" && break

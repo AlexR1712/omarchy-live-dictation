@@ -28,7 +28,7 @@ idle() {
 
 case ${1:-} in
 install)
-    for tool in omarchy omarchy-shell gum omarchy-launch-floating-terminal-with-presentation pw-record wl-copy hyprctl jq systemctl python3 ssh-keygen notify-send flock curl; do
+    for tool in omarchy omarchy-shell gum omarchy-launch-floating-terminal-with-presentation pw-record wl-copy hyprctl jq busctl systemctl python3 ssh-keygen notify-send flock curl; do
         command -v "$tool" >/dev/null || fail "Missing $tool"
     done
     omarchy plugin validate .

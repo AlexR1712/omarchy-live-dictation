@@ -8,7 +8,7 @@
 - Preserve keyboard focus so the user's destination application remains available.
 - Support local automatic language detection through tinylid; a Spanish-only hardcoded path is insufficient.
 - Use tinyasr streaming recognition and final refinement, preserving punctuation and capitalization.
-- Continue listening without a fixed session duration. Rotate bounded audio windows and keep the full text available for delivery.
+- Stop live recording after 120 minutes and require manual review at the limit. Cancel active capture on lock, sleep or loss of the overlay. Rotate bounded audio windows and keep the full text available for delivery.
 - Keep audio in memory only for the active capture and any replay required by language changes. Do not retain recordings by default.
 - Distinguish provisional text from committed text; replace revisions instead of appending duplicate hypotheses.
 - Provide explicit stop, cancel, busy, and error states.

@@ -10,6 +10,8 @@ use tokio::{
 pub struct Window {
     address: String,
     pid: i64,
+    #[serde(default)]
+    pub class: Option<String>,
 }
 
 /// The compositor a client runs in. The systemd service can start before
@@ -62,7 +64,7 @@ impl Desktop {
         }
     }
 
-    fn command(&self, program: &str) -> Command {
+    pub fn command(&self, program: &str) -> Command {
         let mut command = Command::new(program);
         if let Some(value) = &self.hyprland {
             command.env(HYPRLAND, value);
@@ -106,6 +108,8 @@ pub async fn deliver(
     paste: bool,
     target: Option<&Window>,
     desktop: &Desktop,
+    session: privacy::Session,
+    private: bool,
 ) -> Result<()> {
     let destination = if paste {
         let w = target.context("Original window unavailable. Use Copy.")?;
@@ -114,8 +118,13 @@ pub async fn deliver(
     } else {
         None
     };
-    let mut copy = desktop
-        .command("wl-copy")
+    session.check(desktop).await?;
+    let mut command = desktop.command("wl-copy");
+    command.arg("--sensitive");
+    if private {
+        command.arg("--paste-once");
+    }
+    let mut copy = command
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -133,6 +142,7 @@ pub async fn deliver(
     );
     if let Some(w) = destination {
         sleep(Duration::from_millis(150)).await;
+        session.check(desktop).await?;
         check(w, desktop).await?;
         let output = desktop
             .command("hyprctl")

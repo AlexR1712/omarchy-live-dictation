@@ -12,7 +12,7 @@ A pause of 640 ms or longer after at least 250 ms of speech finishes the phrase.
 
 ## Long recordings
 
-The session has no fixed duration. The recognition worker rotates its decoder and replay buffer independently of the recorder. In Auto, after 20 seconds of buffered audio, a gap of 160 ms is enough for a fresh window. This also releases old silence. In either mode, a window that reaches 30 seconds is finalized internally. A rollover never stops PipeWire, changes the session ID or triggers paste.
+The service limits live capture to 120 minutes. Offline files can run longer. The recognition worker rotates its decoder and replay buffer independently of the recorder. In Auto, after 20 seconds of buffered audio, a gap of 160 ms is enough for a fresh window. This also releases old silence. In either mode, a window that reaches 30 seconds is finalized internally. A rollover never stops PipeWire, changes the session ID or triggers paste.
 
 When speech crosses that edge, the worker uses the start time of the first independent word in the last two seconds and its UTF-8 byte offset. It freezes the preceding text and replays the remaining audio in the next window. If there is no suitable word, it retains up to two seconds after the last committed word. Timestamps are estimates, so a forced boundary can still affect spelling, punctuation or capitalization.
 

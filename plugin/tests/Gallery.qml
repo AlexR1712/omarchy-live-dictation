@@ -39,7 +39,8 @@ ShellRoot {
       "Check the path and run scripts/models to reinstall. ").repeat(4) }],
     ["24-loud", "listening", "Él pidió café para Đặng Thị Ngọc Hân.", { level: 1, auto_paste: true }],
     ["25-warning-copy", "completed", "Notas de la reunión", {error: warning, can_paste: false}],
-    ["26-delivery", "finalizing", paragraph.repeat(5), { auto_paste: true }]
+    ["26-delivery", "finalizing", paragraph.repeat(5), { auto_paste: true }],
+    ["27-consent", "consent", "", { can_paste: false }]
   ]
   function find(item, name) {
     if (item.objectName === name) return item

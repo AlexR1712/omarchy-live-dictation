@@ -1,4 +1,7 @@
 {
+  "consent": "Microphone access",
+  "consent.hint": "Allow Live Dictation to use the microphone now and for future dictations?",
+  "confirm": "Allow and record",
   "starting": "Starting",
   "listening": "Listening",
   "finalizing": "Finishing",
@@ -25,5 +28,6 @@
   "problem.focus": "Focus changed. Return to the original window or use Copy.",
   "problem.mic": "Microphone disconnected. Check PipeWire and the default input.",
   "problem.audio": "No audio received for 5 seconds. Review the recovered text.",
+  "problem.limit": "120-minute limit reached. Review the text.",
   "problem.paste": "Paste failed. Text copied to clipboard."
 }

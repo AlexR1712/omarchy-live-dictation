@@ -10,11 +10,14 @@ use tokio::{
     time::{Instant, timeout},
 };
 
+const CAPTURE_LIMIT: Duration = Duration::from_secs(120 * 60);
+
 #[derive(Clone, Copy, Serialize, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
 enum State {
     #[default]
     Idle,
+    Consent,
     Starting,
     Listening,
     Finalizing,
@@ -30,7 +33,7 @@ pub struct Snapshot {
     pub seq: u64,
     event: &'static str,
     state: State,
-    text: String,
+    pub(super) text: String,
     language: String,
     mode: &'static str,
     confirmed: bool,
@@ -46,7 +49,7 @@ pub struct Snapshot {
 impl Snapshot {
     fn update(&mut self, u: Update, document: &mut Document) {
         document.apply(&u);
-        // Meter frames and the watcher backlog must stay small, even after hours.
+        // Meter frames and the watcher backlog must stay small throughout the recording.
         const PREVIEW_BYTES: usize = 4096;
         let text = document.text();
         self.text = if text.len() <= PREVIEW_BYTES {
@@ -73,6 +76,9 @@ impl Drop for Recording {
 
 pub struct Service {
     default: Language,
+    guard: Option<privacy::Session>,
+    pending: Option<Language>,
+    private: bool,
     auto: bool,
     last: String,
     target: Option<delivery::Window>,
@@ -106,6 +112,9 @@ impl Service {
         };
         Self {
             default,
+            guard: None,
+            pending: None,
+            private: false,
             auto: true,
             last,
             target: None,
@@ -119,9 +128,11 @@ impl Service {
         }
     }
 
-    pub fn response(&self, action: Action) -> Snapshot {
+    pub fn response(&self, action: Action, include_text: bool) -> Snapshot {
         let mut snapshot = self.snapshot.clone();
-        if action == Action::Status {
+        if !include_text {
+            snapshot.text.clear();
+        } else if action == Action::Status {
             snapshot.text = self.document.text().to_owned();
         }
         snapshot
@@ -139,6 +150,9 @@ impl Service {
 
     fn reset(&mut self, state: State) {
         self.job = None;
+        self.guard = None;
+        self.pending = None;
+        self.private = false;
         self.target = None;
         self.desktop = Default::default();
         self.document = Document::default();
@@ -174,8 +188,49 @@ impl Service {
         self.publish("state");
     }
 
-    async fn begin(&mut self, language: Language, auto_paste: bool, desktop: delivery::Desktop) {
-        self.reset(State::Starting);
+    pub fn session(&self) -> u64 {
+        self.snapshot.session
+    }
+
+    pub fn monitoring(&self) -> bool {
+        self.guard.is_some() && (self.job.is_some() || self.pending.is_some() || self.private)
+    }
+
+    pub async fn check_privacy(&mut self) {
+        if let Some(guard) = self.guard
+            && guard
+                .check_overlay(&self.desktop, Some(self.snapshot.session))
+                .await
+                .is_err()
+        {
+            self.reset(State::Idle);
+            self.publish("state");
+        }
+    }
+
+    async fn begin(
+        &mut self,
+        language: Language,
+        auto_paste: bool,
+        desktop: delivery::Desktop,
+    ) -> Result<()> {
+        let private = privacy::preference("private")?;
+        let consent = !privacy::preference("microphone-allowed")?;
+        let guard = privacy::Session::new()?;
+        let target = delivery::focused(&desktop).await;
+        let auto_paste = auto_paste
+            && !private
+            && !privacy::preference("review")?
+            && !privacy::review_app(target.as_ref().and_then(|w| w.class.as_deref()))?;
+        guard.check_overlay(&desktop, None).await?;
+        self.reset(if consent {
+            State::Consent
+        } else {
+            State::Starting
+        });
+        self.private = private;
+        self.guard = Some(guard);
+        self.target = target;
         self.snapshot.session = (self.snapshot.session + 1).max(millis());
         self.auto = language == Language::Auto;
         self.snapshot.auto_paste = auto_paste;
@@ -184,7 +239,16 @@ impl Service {
         self.snapshot.confirmed = !self.auto;
         self.publish("state");
         self.desktop = desktop;
-        self.target = delivery::focused(&self.desktop).await;
+        if consent {
+            self.pending = Some(language);
+            self.deadline = Some(Instant::now() + Duration::from_secs(20));
+        } else {
+            self.record(language);
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, language: Language) {
         let initial = self.last.clone();
         let (stop, rx) = oneshot::channel();
         let (tx, updates) = mpsc::channel(16);
@@ -222,12 +286,15 @@ impl Service {
         // Keep delivery inside the cancellable job. A new socket connection
         // must never restart delivery or discard a clipboard error.
         let (tx, updates) = mpsc::channel(1);
+        let Some(guard) = self.guard else {
+            return self.review();
+        };
         let text = self.document.text().to_owned();
         let desktop = self.desktop.clone();
         let handle = tokio::spawn(async move {
             let result = timeout(
                 Duration::from_secs(3),
-                delivery::deliver(&text, true, Some(&window), &desktop),
+                delivery::deliver(&text, true, Some(&window), &desktop, guard, false),
             )
             .await
             .unwrap_or_else(|_| Err(anyhow::anyhow!("Clipboard timed out")));
@@ -251,13 +318,41 @@ impl Service {
         let desktop = request.desktop.valid();
         match request.action {
             Watch | Status => {}
-            Toggle | Start if self.job.is_none() => {
+            Revoke => {
+                if self.job.is_some() || self.pending.is_some() {
+                    self.reset(Idle);
+                    self.publish("state");
+                }
+                privacy::revoke_microphone()?;
+            }
+            Stop | Toggle if self.pending.is_some() => {
+                self.reset(Idle);
+                self.publish("state");
+            }
+            Confirm => {
+                ensure!(
+                    request.session.is_some() && self.pending.is_some(),
+                    "No matching microphone request"
+                );
+                let guard = self.guard.context("Missing session")?;
+                guard.check_overlay(&self.desktop, request.session).await?;
+                ensure!(
+                    self.deadline.is_some_and(|d| Instant::now() < d),
+                    "Request expired"
+                );
+                privacy::allow_microphone()?;
+                let language = self.pending.take().context("Request expired")?;
+                self.snapshot.state = Starting;
+                self.publish("state");
+                self.record(language);
+            }
+            Toggle | Start if self.job.is_none() && self.pending.is_none() => {
                 // Serialize starts with the updater's last idle check. Existing
                 // recordings can still stop and the updater can query status.
                 let guard = fs::File::create(ipc::directory()?.join("update.lock"))?;
                 guard.try_lock_shared().context("Update in progress")?;
                 let language = request.language.unwrap_or(self.default);
-                self.begin(language, request.auto_paste, desktop).await
+                self.begin(language, request.auto_paste, desktop).await?
             }
             Start => bail!("Dictation is busy"),
             Stop | Toggle => {
@@ -295,6 +390,8 @@ impl Service {
                         request.action == Paste,
                         self.target.as_ref(),
                         &desktop.or(&self.desktop),
+                        self.guard.context("Missing session")?,
+                        self.private,
                     ),
                 )
                 .await
@@ -324,38 +421,50 @@ impl Service {
             self.publish("state");
             return;
         };
-        let event = match self.deadline {
-            Some(deadline) => tokio::time::timeout_at(deadline, job.updates.recv()).await,
-            None => Ok(job.updates.recv().await),
+        // Every job is bounded. Prefer the deadline even when audio is
+        // continuously queued and recv() would immediately succeed.
+        let deadline = self.deadline.expect("active job has a deadline");
+        let event = tokio::select! {
+            biased;
+            _ = tokio::time::sleep_until(deadline) => {
+                if self.snapshot.state == Listening && let Some(stop) = job.stop.take() {
+                    let _ = stop.send(());
+                    self.snapshot.auto_paste = false;
+                    self.snapshot.error = "120-minute limit reached. Review the text.".into();
+                    self.finalizing();
+                } else {
+                    self.fail("Dictation timed out".into());
+                }
+                return;
+            }
+            event = job.updates.recv() => event,
         };
         match event {
-            Err(_) => self.fail("Dictation timed out".into()),
-            Ok(None) => self.fail("Recognition worker disconnected".into()),
-            Ok(Some(Event::Delivered(Ok(())))) => {
+            None => self.fail("Recognition worker disconnected".into()),
+            Some(Event::Delivered(Ok(()))) => {
                 self.reset(Idle);
                 self.publish("state");
             }
-            Ok(Some(Event::Delivered(Err(error)))) => {
+            Some(Event::Delivered(Err(error))) => {
                 self.snapshot.error = error.to_string();
                 self.review();
             }
-            Ok(Some(Event::Listening)) if self.snapshot.state == Starting => {
-                // Only startup is timed. Capture has its own no-data watchdog.
-                self.deadline = None;
+            Some(Event::Listening(started)) if self.snapshot.state == Starting => {
+                self.deadline = Some(started + CAPTURE_LIMIT);
                 self.snapshot.state = Listening;
                 self.publish("state");
             }
-            Ok(Some(Event::Level(level, ms))) if self.snapshot.state == Listening => {
+            Some(Event::Level(level, ms)) if self.snapshot.state == Listening => {
                 self.snapshot.level = level;
                 self.snapshot.capture_ms = ms;
                 self.publish("audio_level");
             }
-            Ok(Some(Event::Partial(u))) => {
+            Some(Event::Partial(u)) => {
                 self.snapshot.update(u, &mut self.document);
                 self.publish("transcript");
             }
-            Ok(Some(Event::Finished(Err(e)))) => self.fail(e.to_string()),
-            Ok(Some(Event::Finished(Ok(u)))) => {
+            Some(Event::Finished(Err(e))) => self.fail(e.to_string()),
+            Some(Event::Finished(Ok(u))) => {
                 self.snapshot.update(u, &mut self.document);
                 if self.document.text().trim().is_empty() {
                     return self.fail("No speech detected".into());
@@ -398,16 +507,16 @@ mod tests {
             service.snapshot.update(frame, &mut service.document);
         }
         service.fail("Microphone disconnected.".into());
-        let preview = service.response(Action::Watch);
+        let preview = service.response(Action::Watch, true);
         assert!(preview.is_final && !preview.auto_paste && !preview.error.is_empty());
         assert!(preview.text.starts_with("… ") && preview.text.ends_with(" fin"));
         assert!(preview.text.len() <= 4100);
         assert_eq!(
-            service.response(Action::Status).text,
+            service.response(Action::Status, true).text,
             format!("{prefix}fin")
         );
         service.reset(State::Idle);
-        assert!(service.response(Action::Status).text.is_empty());
+        assert!(service.response(Action::Status, true).text.is_empty());
     }
 
     #[test]
@@ -422,7 +531,7 @@ mod tests {
         };
         service.snapshot.update(update, &mut service.document);
         service.paste_or_review();
-        let result = service.response(Action::Status);
+        let result = service.response(Action::Status, true);
         assert!(result.state == State::Completed && result.is_final && result.auto_paste);
         assert!(!result.can_paste && service.job.is_none());
         assert_eq!(result.error, "Original window unavailable. Use Copy.");
@@ -430,23 +539,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn listening_clears_the_startup_deadline() {
+    async fn continuous_audio_cannot_extend_capture_or_trigger_paste_at_the_limit() {
         let mut service = Service::new(Language::Auto);
         let (tx, updates) = mpsc::channel(2);
         service.snapshot.state = State::Starting;
         service.deadline = Some(Instant::now() + Duration::from_secs(1));
+        service.snapshot.auto_paste = true;
+        let (stop, stopped) = oneshot::channel();
         service.job = Some(Recording {
             updates,
-            stop: None,
+            stop: Some(stop),
             handle: tokio::spawn(std::future::pending()),
         });
-        tx.send(Event::Listening).await.unwrap();
+        let started = Instant::now();
+        tx.send(Event::Listening(started)).await.unwrap();
         service.next().await;
-        assert!(service.deadline.is_none());
+        assert_eq!(service.deadline, Some(started + Duration::from_secs(7200)));
         tx.send(Event::Level(0.5, 123)).await.unwrap();
         service.next().await;
         assert_eq!(service.snapshot.capture_ms, 123);
-        service.finalizing();
-        assert!(service.deadline.is_some());
+        assert_eq!(service.deadline, Some(started + CAPTURE_LIMIT));
+        service.deadline = Some(Instant::now() - Duration::from_secs(1));
+        tx.send(Event::Level(0.9, 456)).await.unwrap();
+        service.next().await;
+        assert!(service.snapshot.state == State::Finalizing);
+        stopped.await.unwrap();
+        assert!(!service.snapshot.auto_paste);
+        assert!(!service.snapshot.error.is_empty());
+        assert!(service.deadline.unwrap() > Instant::now());
+        tx.send(Event::Finished(Ok(Update {
+            frozen: "".into(),
+            text: "hola".into(),
+            language: "es".into(),
+            confirmed: true,
+        })))
+        .await
+        .unwrap();
+        service.auto = false;
+        service.next().await;
+        service.next().await;
+        assert!(service.snapshot.state == State::Completed);
+        assert_eq!(service.document.text(), "hola");
+        assert!(service.job.is_none());
     }
 }

@@ -2,6 +2,7 @@ mod audio;
 mod delivery;
 mod engine;
 mod ipc;
+mod privacy;
 mod service;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -48,9 +49,13 @@ enum Command {
         auto: Option<String>,
     },
     /// Print a snapshot, then live snapshots until disconnected
-    Watch,
+    Watch(Output),
     /// Print a snapshot of the current session
-    Status,
+    Status(Output),
+    /// Approve a pending microphone request from the overlay
+    Confirm(Guard),
+    /// Stop active capture and require microphone consent on the next start
+    Revoke,
     /// Begin a new recording
     Start(Start),
     /// Begin recording or finalize the current recording
@@ -101,6 +106,13 @@ struct Start {
 }
 
 #[derive(clap::Args)]
+struct Output {
+    /// Include transcript text in the JSON output (private)
+    #[arg(long)]
+    include_text: bool,
+}
+
+#[derive(clap::Args)]
 struct Guard {
     /// Ignore actions from a stale overlay
     #[arg(long)]
@@ -112,6 +124,8 @@ struct Guard {
 enum Action {
     Watch,
     Status,
+    Confirm,
+    Revoke,
     Start,
     Toggle,
     Stop,
@@ -123,6 +137,8 @@ enum Action {
 
 #[derive(Serialize, Deserialize)]
 struct Request {
+    #[serde(default)]
+    include_text: bool,
     #[serde(default)]
     auto_paste: bool,
     action: Action,
@@ -157,6 +173,7 @@ fn millis() -> u64 {
 async fn main() -> Result<()> {
     use Command::*;
     let command = Cli::parse().command;
+    let include_text = matches!(&command, Watch(o) | Status(o) if o.include_text);
     let auto_paste = matches!(&command, Start(a) | Toggle(a) if a.auto_paste);
     let (action, session, language) = match command {
         License => {
@@ -188,8 +205,10 @@ async fn main() -> Result<()> {
             return Err(updater.exec())
                 .context("Install the desktop updater with scripts/desktop install");
         }
-        Watch => (Action::Watch, None, None),
-        Status => (Action::Status, None, None),
+        Watch(_) => (Action::Watch, None, None),
+        Revoke => (Action::Revoke, None, None),
+        Confirm(g) => (Action::Confirm, g.session, None),
+        Status(_) => (Action::Status, None, None),
         Start(a) => (Action::Start, a.guard.session, a.language),
         Toggle(a) => (Action::Toggle, a.guard.session, a.language),
         Stop(g) => (Action::Stop, g.session, None),
@@ -199,6 +218,7 @@ async fn main() -> Result<()> {
         Dismiss(g) => (Action::Dismiss, g.session, None),
     };
     ipc::client(Request {
+        include_text,
         auto_paste,
         action,
         session,

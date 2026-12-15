@@ -7,7 +7,7 @@ function parse(line, session, seq) {
       !Number.isSafeInteger(frame.session) || frame.session < 0 ||
       !Number.isSafeInteger(frame.seq) || frame.seq < 0 ||
       frame.session < session || (frame.session === session && frame.seq <= seq) ||
-      ["idle", "starting", "listening", "finalizing", "completed", "cancelled", "error"].indexOf(frame.state) < 0 ||
+      ["idle", "consent", "starting", "listening", "finalizing", "completed", "cancelled", "error"].indexOf(frame.state) < 0 ||
       typeof frame.text !== "string" || frame.text.length > 65536)
     return null
 

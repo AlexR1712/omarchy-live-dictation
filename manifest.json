@@ -3,7 +3,7 @@
   "id": "alexr1712.live-dictation",
   "name": "Live Dictation",
   "author": "AlexR1712",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "license": "GPL-3.0-or-later",
   "description": "Dictate offline in English, Spanish, Italian or Portuguese. See words as you speak and paste into the focused app.",
   "kinds": ["service"],

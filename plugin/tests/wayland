@@ -68,6 +68,10 @@ MOCK_STATE="$work/started" TEST_PLUGIN="file://$plugin/Service.qml" PATH="$work:
   timeout 7 quickshell -p "$work" --no-color >"$work/log" 2>&1 </dev/null &
 pid=$!
 shown=false
+observed=false
+observing() {
+  qs ipc -n -p "$work" call -- alexr1712.live-dictation observing "$1" 2>/dev/null
+}
 while kill -0 "$pid" 2>/dev/null; do
   screen=$(overlay_monitor)
   if [[ -n $screen ]]; then
@@ -77,11 +81,15 @@ while kill -0 "$pid" 2>/dev/null; do
       exit 1
     fi
     shown=true
+    if [[ $observed == false && $(observing 10) == true ]]; then
+      [[ $(observing 11) == false ]] || exit 1
+      observed=true
+    fi
   fi
   sleep 0.15
 done
 
-if ! wait "$pid" || ! "$shown" || [[ -n $(overlay_monitor) ]] ||
+if ! wait "$pid" || ! "$shown" || ! "$observed" || [[ -n $(overlay_monitor) ]] ||
     ! grep -q 'TEST_session 10' "$work/log" || ! grep -q 'TEST_session -1' "$work/log" ||
     ! grep -q 'TEST_closed 9' "$work/log" || grep -qE 'ERROR|WARN.*(plugin/|shell.qml)' "$work/log"; then
   cat "$work/log" >&2

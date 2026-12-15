@@ -1,4 +1,7 @@
 {
+  "consent": "Microfone",
+  "consent.hint": "Permitir que o Ditado ao vivo use o microfone agora e em ditados futuros?",
+  "confirm": "Permitir e gravar",
   "starting": "Iniciando",
   "listening": "Ouvindo",
   "finalizing": "Finalizando",
@@ -25,5 +28,6 @@
   "problem.focus": "A janela ativa mudou. Volte à janela anterior ou use Copiar.",
   "problem.mic": "Microfone desconectado. Verifique o PipeWire e a entrada de áudio.",
   "problem.audio": "Nenhum áudio recebido por 5 segundos. Revise o texto recuperado.",
+  "problem.limit": "Limite de 120 minutos atingido. Revise o texto.",
   "problem.paste": "Não foi possível colar. Texto copiado para a área de transferência."
 }
