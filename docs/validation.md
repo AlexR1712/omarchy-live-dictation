@@ -88,6 +88,8 @@ The offscreen gallery covers 27 states including the one-time permission prompt 
 
 ## Long sessions
 
+- An accelerated deadline test queues a meter frame at expiry, checks that the stop signal wins and verifies manual review of the final text. The service tests simulate continuous audio during lock, sleep, shell failure and loss of the overlay. They check that the recorder exits and nothing is delivered. The clipboard spy checks recorder exit before accepting text.
+
 - The fixture suite places 120 seconds of silence between Spanish and English clips. The resulting 134.94 seconds are tested both as a file and through an accelerated simulated recorder. The session stays active until Stop and pastes both phrases exactly once. A manual English test offsets the clip to cross the 30-second decoder boundary mid-sentence.
 - A separate real-time run sent the same long fixture through isolated PipeWire ports. The service completed after an explicit stop with both phrases present. Sampled resident memory was 130,792 KiB at 20 and 125 seconds and 131,508 KiB at 135 seconds.
 - A 134.19-second file repeated 4.97 seconds of English speech 27 times with outer silence trimmed. All 27 opening phrases and 27 occurrences of “satellite” survived. Sampled resident memory stabilized near 124 MiB. These observations cover a short synthetic workload. They do not predict accuracy, sustained CPU usage or memory for every machine.
@@ -120,4 +122,4 @@ All four languages were correctly confirmed. Spanish preserved the name Aristarc
 
 ## Remaining desktop checks
 
-Use a disposable editor and a non-sensitive utterance. Confirm physical microphone onset, quiet speech, different accents, room noise and long pauses. Verify Alt + Space, Right Alt and AltGr after selecting the backend. Confirm Paste in a GUI editor and terminal, change the active window before Paste, and verify that Cancel leaves the destination and clipboard untouched. Check frame pacing under load, monitor hotplug and mixed DPI. Check hour-long sessions and suspend behavior. Check cancellation on physical lock and suspend with disposable speech. Stop manually before locking if you need to preserve the text.
+Use a disposable editor and a non-sensitive utterance. Confirm physical microphone onset, quiet speech, different accents, room noise and long pauses. Verify Alt + Space, Right Alt and AltGr after selecting the backend. Confirm Paste in a GUI editor and terminal, change the active window before Paste, and verify that Cancel leaves the destination and clipboard untouched. Check frame pacing under load, monitor hotplug and mixed DPI. Check the 120-minute cutoff with a virtual input in real time. Check cancellation on physical lock and suspend with disposable speech. Stop manually before locking if you need to preserve the text.

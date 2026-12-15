@@ -78,12 +78,19 @@ impl Session {
         boot.saturating_sub(self.boot) > elapsed + Duration::from_millis(100)
     }
 
+    pub async fn check_overlay(self, desktop: &Desktop, session: Option<u64>) -> Result<()> {
+        let mut overlay = shell_command(desktop);
+        let expected = session.map_or_else(|| "ready".into(), |id| id.to_string());
+        overlay.args(["alexr1712.live-dictation", "observing", &expected]);
+        let (checked, visible) = tokio::join!(self.check(desktop), reports(overlay, b"true"));
+        checked?;
+        ensure!(visible, "Live Dictation overlay unavailable");
+        Ok(())
+    }
+
     pub async fn check(self, desktop: &Desktop) -> Result<()> {
-        let mut shell = desktop.command("omarchy-shell");
+        let mut shell = shell_command(desktop);
         shell.args(["lock", "isLocked"]);
-        if env::var_os("OMARCHY_PATH").is_none() {
-            shell.env("OMARCHY_PATH", "/usr/share/omarchy");
-        }
         let mut sleep = Command::new("busctl");
         sleep.args([
             "--system",
@@ -100,6 +107,14 @@ impl Session {
         );
         Ok(())
     }
+}
+
+fn shell_command(desktop: &Desktop) -> Command {
+    let mut shell = desktop.command("omarchy-shell");
+    if env::var_os("OMARCHY_PATH").is_none() {
+        shell.env("OMARCHY_PATH", "/usr/share/omarchy");
+    }
+    shell
 }
 
 async fn reports(mut command: Command, expected: &[u8]) -> bool {

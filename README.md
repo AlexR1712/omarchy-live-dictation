@@ -21,7 +21,7 @@ The demo uses scripted text and synthetic speech to show both shortcuts and auto
 **Working preview** tested on Omarchy 4.6.1. See [validation and limitations](docs/validation.md) for test conditions.
 
 - **Auto by default.** Switch languages in the same session. A brief gap between phrases helps the detector recognize the change.
-- **No fixed recording duration.** Speak until you stop or cancel. Audio is processed in bounded windows. The overlay shows recent text and delivery uses the whole transcript.
+- **Up to 120 minutes per dictation.** At the limit, the microphone stops and the transcript stays open for review without automatic paste. File transcription has no such limit.
 - **Offline recognition.** Dictation needs no account or API key. A separate timer [checks for updates](#upgrade) daily. The service opens the microphone only during recording and keeps no transcript history.
 
 ## Install
@@ -68,7 +68,7 @@ This records the prior backend, selects Live Dictation and reloads Hyprland’s 
 | **Alt + Space** | Press once to begin and again to stop and paste. |
 | **Right Alt** | Hold to record and release to paste. AltGr layouts may delay activation. |
 
-If the target window or process changes, the transcript stays open for review. The focus check cannot distinguish tabs or fields within one window. Check the destination before stopping.
+Releasing Right Alt or pressing Alt + Space a second time stops the recorder before final refinement, clipboard access or paste. If the target window or process changes, the transcript stays open for review. The focus check cannot distinguish tabs or fields within one window. Check the destination before stopping.
 
 For manual review with shortcuts, run the following commands. Remove the `review` file to restore automatic paste.
 
@@ -94,7 +94,7 @@ To require manual review only in specific applications, put one Hyprland window 
 ## Privacy and limits
 
 - `Auto · EN` means English was detected for the current phrase. Short words, switches without pauses and continuous speech across a decoder boundary can still produce recognition or punctuation errors.
-- Locking Omarchy or preparing for sleep cancels an active recording, including finalization and automatic delivery. The service checks every half second and cancels if the desktop stops answering. It also clears completed private-mode results on lock. Stop before locking to keep your words. These checks cannot guarantee an instantaneous stop or retract text already copied.
+- Locking Omarchy or preparing for sleep cancels an active recording, including finalization and automatic delivery. The service checks every half second and cancels if the desktop stops answering or the overlay disappears during recording. It also clears completed private-mode results on lock. Stop before locking to keep your words. These checks cannot guarantee an instantaneous stop or retract text already copied.
 - Text accumulates in memory until delivery, dismissal, cancellation or replacement by a new session. Review results expire after five minutes. If an input error interrupts speech, the app offers the latest available text for review. Unsaved text cannot survive a service restart.
 - Copy and Paste replace the Wayland clipboard. Live Dictation marks clipboard content sensitive, but history tools may still retain it. The service remembers the last confidently detected language on disk. Read the [privacy notes](SECURITY.md) before sharing diagnostics.
 
@@ -143,7 +143,7 @@ These two commands run without a prompt. If Live Dictation is still selected, re
 | --- | --- |
 | Shortcut does nothing | `omarchy default dictation` should print `live-dictation`. Run `scripts/desktop select` to enable it. |
 | Missing or outdated overlay | Check `omarchy plugin list` and try the demo above. If necessary, run `omarchy restart shell` while idle. |
-| Recording will not start | Check that the desktop is unlocked, `omarchy-shell lock isLocked` prints `false`, and the overlay is enabled for the initial permission prompt. |
+| Recording will not start | Check that the desktop is unlocked, `omarchy-shell lock isLocked` prints `false`, and `omarchy-shell alexr1712.live-dictation observing ready` prints `true`. |
 | No sound | Inspect the default source with `wpctl status` and `wpctl get-volume @DEFAULT_AUDIO_SOURCE@`. |
 | Missing model or service | Run `scripts/models --check` and `systemctl --user is-active live-dictation.service`. Rerun setup if needed. |
 | Paste unavailable | Return to the original window or choose Copy. The target must still be focused. |

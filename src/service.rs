@@ -10,6 +10,8 @@ use tokio::{
     time::{Instant, timeout},
 };
 
+const CAPTURE_LIMIT: Duration = Duration::from_secs(120 * 60);
+
 #[derive(Clone, Copy, Serialize, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
 enum State {
@@ -47,7 +49,7 @@ pub struct Snapshot {
 impl Snapshot {
     fn update(&mut self, u: Update, document: &mut Document) {
         document.apply(&u);
-        // Meter frames and the watcher backlog must stay small, even after hours.
+        // Meter frames and the watcher backlog must stay small throughout the recording.
         const PREVIEW_BYTES: usize = 4096;
         let text = document.text();
         self.text = if text.len() <= PREVIEW_BYTES {
@@ -186,13 +188,20 @@ impl Service {
         self.publish("state");
     }
 
+    pub fn session(&self) -> u64 {
+        self.snapshot.session
+    }
+
     pub fn monitoring(&self) -> bool {
         self.guard.is_some() && (self.job.is_some() || self.pending.is_some() || self.private)
     }
 
     pub async fn check_privacy(&mut self) {
         if let Some(guard) = self.guard
-            && guard.check(&self.desktop).await.is_err()
+            && guard
+                .check_overlay(&self.desktop, Some(self.snapshot.session))
+                .await
+                .is_err()
         {
             self.reset(State::Idle);
             self.publish("state");
@@ -213,7 +222,7 @@ impl Service {
             && !private
             && !privacy::preference("review")?
             && !privacy::review_app(target.as_ref().and_then(|w| w.class.as_deref()))?;
-        guard.check(&desktop).await?;
+        guard.check_overlay(&desktop, None).await?;
         self.reset(if consent {
             State::Consent
         } else {
@@ -326,7 +335,7 @@ impl Service {
                     "No matching microphone request"
                 );
                 let guard = self.guard.context("Missing session")?;
-                guard.check(&self.desktop).await?;
+                guard.check_overlay(&self.desktop, request.session).await?;
                 ensure!(
                     self.deadline.is_some_and(|d| Instant::now() < d),
                     "Request expired"
@@ -412,38 +421,50 @@ impl Service {
             self.publish("state");
             return;
         };
-        let event = match self.deadline {
-            Some(deadline) => tokio::time::timeout_at(deadline, job.updates.recv()).await,
-            None => Ok(job.updates.recv().await),
+        // Every job is bounded. Prefer the deadline even when audio is
+        // continuously queued and recv() would immediately succeed.
+        let deadline = self.deadline.expect("active job has a deadline");
+        let event = tokio::select! {
+            biased;
+            _ = tokio::time::sleep_until(deadline) => {
+                if self.snapshot.state == Listening && let Some(stop) = job.stop.take() {
+                    let _ = stop.send(());
+                    self.snapshot.auto_paste = false;
+                    self.snapshot.error = "120-minute limit reached. Review the text.".into();
+                    self.finalizing();
+                } else {
+                    self.fail("Dictation timed out".into());
+                }
+                return;
+            }
+            event = job.updates.recv() => event,
         };
         match event {
-            Err(_) => self.fail("Dictation timed out".into()),
-            Ok(None) => self.fail("Recognition worker disconnected".into()),
-            Ok(Some(Event::Delivered(Ok(())))) => {
+            None => self.fail("Recognition worker disconnected".into()),
+            Some(Event::Delivered(Ok(()))) => {
                 self.reset(Idle);
                 self.publish("state");
             }
-            Ok(Some(Event::Delivered(Err(error)))) => {
+            Some(Event::Delivered(Err(error))) => {
                 self.snapshot.error = error.to_string();
                 self.review();
             }
-            Ok(Some(Event::Listening)) if self.snapshot.state == Starting => {
-                // Only startup is timed. Capture has its own no-data watchdog.
-                self.deadline = None;
+            Some(Event::Listening(started)) if self.snapshot.state == Starting => {
+                self.deadline = Some(started + CAPTURE_LIMIT);
                 self.snapshot.state = Listening;
                 self.publish("state");
             }
-            Ok(Some(Event::Level(level, ms))) if self.snapshot.state == Listening => {
+            Some(Event::Level(level, ms)) if self.snapshot.state == Listening => {
                 self.snapshot.level = level;
                 self.snapshot.capture_ms = ms;
                 self.publish("audio_level");
             }
-            Ok(Some(Event::Partial(u))) => {
+            Some(Event::Partial(u)) => {
                 self.snapshot.update(u, &mut self.document);
                 self.publish("transcript");
             }
-            Ok(Some(Event::Finished(Err(e)))) => self.fail(e.to_string()),
-            Ok(Some(Event::Finished(Ok(u)))) => {
+            Some(Event::Finished(Err(e))) => self.fail(e.to_string()),
+            Some(Event::Finished(Ok(u))) => {
                 self.snapshot.update(u, &mut self.document);
                 if self.document.text().trim().is_empty() {
                     return self.fail("No speech detected".into());
@@ -518,23 +539,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn listening_clears_the_startup_deadline() {
+    async fn continuous_audio_cannot_extend_capture_or_trigger_paste_at_the_limit() {
         let mut service = Service::new(Language::Auto);
         let (tx, updates) = mpsc::channel(2);
         service.snapshot.state = State::Starting;
         service.deadline = Some(Instant::now() + Duration::from_secs(1));
+        service.snapshot.auto_paste = true;
+        let (stop, stopped) = oneshot::channel();
         service.job = Some(Recording {
             updates,
-            stop: None,
+            stop: Some(stop),
             handle: tokio::spawn(std::future::pending()),
         });
-        tx.send(Event::Listening).await.unwrap();
+        let started = Instant::now();
+        tx.send(Event::Listening(started)).await.unwrap();
         service.next().await;
-        assert!(service.deadline.is_none());
+        assert_eq!(service.deadline, Some(started + Duration::from_secs(7200)));
         tx.send(Event::Level(0.5, 123)).await.unwrap();
         service.next().await;
         assert_eq!(service.snapshot.capture_ms, 123);
-        service.finalizing();
-        assert!(service.deadline.is_some());
+        assert_eq!(service.deadline, Some(started + CAPTURE_LIMIT));
+        service.deadline = Some(Instant::now() - Duration::from_secs(1));
+        tx.send(Event::Level(0.9, 456)).await.unwrap();
+        service.next().await;
+        assert!(service.snapshot.state == State::Finalizing);
+        stopped.await.unwrap();
+        assert!(!service.snapshot.auto_paste);
+        assert!(!service.snapshot.error.is_empty());
+        assert!(service.deadline.unwrap() > Instant::now());
+        tx.send(Event::Finished(Ok(Update {
+            frozen: "".into(),
+            text: "hola".into(),
+            language: "es".into(),
+            confirmed: true,
+        })))
+        .await
+        .unwrap();
+        service.auto = false;
+        service.next().await;
+        service.next().await;
+        assert!(service.snapshot.state == State::Completed);
+        assert_eq!(service.document.text(), "hola");
+        assert!(service.job.is_none());
     }
 }

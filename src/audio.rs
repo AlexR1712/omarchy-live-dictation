@@ -19,7 +19,7 @@ use tokio::{
 static MODELS: Mutex<Option<(Models, bool)>> = Mutex::new(None);
 
 pub enum Event {
-    Listening,
+    Listening(tokio::time::Instant),
     Level(f32, u64),
     Partial(Update),
     Finished(Result<Update>),
@@ -127,6 +127,7 @@ pub async fn run(
         stop.try_recv().is_err(),
         "Stopped before the microphone was ready"
     );
+    let started = tokio::time::Instant::now();
     let mut child = source
         .kill_on_drop(true)
         .stdout(Stdio::piped())
@@ -204,7 +205,7 @@ pub async fn run(
 
         if !listening {
             listening = true;
-            events.send(Event::Listening).await?;
+            events.send(Event::Listening(started)).await?;
         }
         if last.is_none_or(|t: Instant| t.elapsed() >= Duration::from_millis(34)) {
             let level = meter(&pcm);

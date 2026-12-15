@@ -39,6 +39,12 @@ Item {
   // snapshots always take priority and keep their own session ordering.
   Commons.ShellIpc {
     target: "alexr1712.live-dictation"
+    // The daemon checks the actual surface, not the number of CLI watchers.
+    function observing(expected: string): bool {
+      if (!watch.running || root.session < 0) return false
+      return expected === "ready" || (root.opened && card.shown && !card.frame?.preview
+                                      && String(root.session) === expected)
+    }
     function preview(): string {
       if (root.opened || root.session < 0) return "busy"
       card.frame = { preview: true, state: "listening", text: "Live Dictation · Demo",

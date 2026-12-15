@@ -46,11 +46,18 @@ class Service(unittest.TestCase):
             echo pasted >> deliveries
             echo ok
         else exit 1; fi""")
-        self.stub("omarchy-shell", """test "$*" = 'lock isLocked'
+        self.stub("omarchy-shell", """if [ "$1 $2" = 'alexr1712.live-dictation observing' ]; then
+            if [ -f hidden ]; then echo false
+            elif [ "$3" = ready ]; then echo true
+            else echo "$3" > observed; echo true; fi
+            exit 0
+        fi
+        test "$*" = 'lock isLocked'
         if [ -f broken ]; then exit 1; fi
         if [ -f locked ]; then echo true; else echo false; fi""")
         self.stub("busctl", """if [ -f sleep ]; then echo b true; else echo b false; fi""")
         self.stub("wl-copy", """test "$1" = --sensitive
+        test ! -e "/proc/$(cat pid)"
         echo "$*" > flags
         cat > clipboard
         test ! -f fail""")
@@ -179,9 +186,14 @@ class Service(unittest.TestCase):
         self.assert_long_transcript((self.root / "clipboard").read_text())
 
     @unittest.skipUnless(FIXTURES, "run in the fixture stage with installed models")
-    def test_lock_and_sleep_cancel(self):
+    def test_lock_sleep_and_hidden_overlay_cancel(self):
+        self.stub("pw-record", """echo $$ > pid
+        exec python3 -u -c 'import sys, time
+while True:
+    sys.stdout.buffer.write(bytes(1280))
+    time.sleep(.04)'""")
         self.launch()
-        for flag in ("locked", "sleep", "broken"):
+        for flag in ("locked", "sleep", "broken", "hidden"):
             with self.subTest(flag=flag):
                 marker = self.root / flag
                 pidfile = self.root / "pid"
@@ -191,14 +203,27 @@ class Service(unittest.TestCase):
                 self.assertFalse(pidfile.exists())
                 marker.unlink()
                 self.cli("start", "--auto-paste")
-                self.until("listening")
+                session = self.until("listening")["session"]
                 pid = int(pidfile.read_text())
+                observed = self.root / "observed"
+                self.wait(lambda: observed.exists() and observed.read_text().strip() == str(session))
                 marker.touch()
                 self.assertEqual(self.until("idle")["text"], "")
                 self.wait(lambda: not Path(f"/proc/{pid}").exists())
                 marker.unlink()
                 self.assertFalse((self.root / "clipboard").exists())
                 self.assertFalse((self.root / "deliveries").exists())
+
+    def test_hidden_consent_cannot_grant_access(self):
+        self.permission.unlink()
+        self.launch()
+        self.cli("start")
+        session = self.until("consent")["session"]
+        (self.root / "hidden").touch()
+        self.cli("confirm", "--session", session, ok=False)
+        self.until("idle")
+        self.assertFalse(self.permission.exists())
+        self.assertFalse((self.root / "pid").exists())
 
     def private_mode(self):
         self.permission.unlink()

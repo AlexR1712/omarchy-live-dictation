@@ -53,7 +53,7 @@ SH
 export XDG_CONFIG_HOME="$work/xdg"
 mkdir -p "$XDG_CONFIG_HOME/live-dictation"
 touch "$XDG_CONFIG_HOME/live-dictation/microphone-allowed"
-printf '#!/bin/sh\necho false\n' > omarchy-shell
+printf '#!/bin/sh\nif [ "$2" = observing ]; then echo true; else echo false; fi\n' > omarchy-shell
 printf '#!/bin/sh\necho b false\n' > busctl
 chmod +x hyprctl pw-record omarchy-shell busctl
 foot --config=/dev/null sh -c 'stty raw -echo; cat > "$HOME/received"' >foot.log 2>&1 &

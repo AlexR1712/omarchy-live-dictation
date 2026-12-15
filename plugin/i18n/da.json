@@ -28,5 +28,6 @@
   "problem.focus": "Fokus er ændret. Gå tilbage til det oprindelige vindue, eller brug Kopiér.",
   "problem.mic": "Mikrofonen blev afbrudt. Kontrollér PipeWire og standardindgangen.",
   "problem.audio": "Ingen lyd modtaget i 5 sekunder. Gennemgå den gendannede tekst.",
+  "problem.limit": "Grænsen på 120 minutter er nået. Gennemse teksten.",
   "problem.paste": "Kunne ikke indsætte. Teksten er kopieret til udklipsholderen."
 }

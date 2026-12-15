@@ -22,7 +22,7 @@ WRAP
 export XDG_CONFIG_HOME="$work/config"
 mkdir -p "$XDG_CONFIG_HOME/live-dictation"
 touch "$XDG_CONFIG_HOME/live-dictation/microphone-allowed"
-printf '#!/bin/sh\necho false\n' > "$work/omarchy-shell"
+printf '#!/bin/sh\nif [ "$2" = observing ]; then echo true; else echo false; fi\n' > "$work/omarchy-shell"
 printf '#!/bin/sh\necho b false\n' > "$work/busctl"
 chmod +x "$work/pw-record" "$work/omarchy-shell" "$work/busctl"
 PATH="$work:$PATH" "$bin" serve &

@@ -22,7 +22,7 @@ Rectangle {
   // The v1 service sends English messages. Preserve unknown diagnostics verbatim.
   function localize(message) {
     if (message === "No speech detected") return strings.t("completed.hint")
-    for (const key of ["problem.focus", "problem.mic", "problem.audio", "problem.paste"])
+    for (const key of ["problem.focus", "problem.mic", "problem.audio", "problem.limit", "problem.paste"])
       if (message && message === strings.englishStrings[key]) return strings.t(key)
     return message
   }

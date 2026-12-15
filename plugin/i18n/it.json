@@ -28,5 +28,6 @@
   "problem.focus": "La finestra attiva è cambiata. Torna alla precedente o usa Copia.",
   "problem.mic": "Microfono scollegato. Controlla PipeWire e l’ingresso audio.",
   "problem.audio": "Nessun audio da 5 secondi. Controlla il testo recuperato.",
+  "problem.limit": "Limite di 120 minuti raggiunto. Rivedi il testo.",
   "problem.paste": "Impossibile incollare. Testo copiato negli appunti."
 }

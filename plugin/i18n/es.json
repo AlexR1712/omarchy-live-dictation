@@ -28,5 +28,6 @@
   "problem.focus": "Cambiaste de ventana. Vuelve a la anterior o usa Copiar.",
   "problem.mic": "Se desconectó el micrófono. Revisa PipeWire y la entrada de audio.",
   "problem.audio": "Pasaron 5 segundos sin recibir audio. Revisa el texto recuperado.",
+  "problem.limit": "Se alcanzó el límite de 120 minutos. Revisa el texto.",
   "problem.paste": "No se pudo pegar. El texto está en el portapapeles."
 }

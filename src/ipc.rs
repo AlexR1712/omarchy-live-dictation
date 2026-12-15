@@ -133,11 +133,17 @@ pub async fn serve(default: Language) -> Result<()> {
             Some((req,reply))=rx.recv()=>{
                 let action=req.action;
                 let include_text=req.include_text && matches!(action, Action::Watch | Action::Status);
+                let previous=service.session();
                 let result=service.command(req).await.map(|()|Response{
                     snapshot:service.response(action,include_text),
                     changes:service.changes.subscribe(),
                     levels:service.levels.subscribe(),
                 });
+                // Give a newly opened surface one interval to map. Status
+                // requests and audio frames must not postpone the next check.
+                if result.as_ref().is_ok_and(|r| r.snapshot.session != previous) {
+                    check.reset();
+                }
                 let _=reply.send(result);
             }
             ()=service.next()=>{}
