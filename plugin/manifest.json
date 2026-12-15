@@ -3,7 +3,7 @@
   "id": "alexr1712.live-dictation",
   "name": "Live Dictation",
   "author": "AlexR1712",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Review live, local dictation without leaving the active window.",
   "kinds": ["service"],
   "keepLoaded": true,

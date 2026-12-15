@@ -299,6 +299,55 @@ class Service(unittest.TestCase):
                     self.assertFalse((self.root / "clipboard").exists())
 
     @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
+    def test_shortcuts_reach_a_service_started_before_the_desktop(self):
+        # systemd can start the service before Hyprland exports its environment
+        # to the user manager. Delivery must use the shortcut's own desktop.
+        for key in ("HYPRLAND_INSTANCE_SIGNATURE", "WAYLAND_DISPLAY"):
+            self.env.pop(key, None)
+        self.stub("hyprctl", """test "${HYPRLAND_INSTANCE_SIGNATURE:-}" = instance_1
+        if [ "$1" = activewindow ]; then
+            cat focus
+        elif [ "$1 $2" = 'dispatch o.universal_paste' ]; then
+            echo pasted >> deliveries
+            echo ok
+        else exit 1; fi""")
+        self.stub("wl-copy", 'test "${WAYLAND_DISPLAY:-}" = wayland-7; cat > clipboard')
+        self.launch()
+        adapter = BIN.parents[2] / "share/omarchy-dictation-live-dictation"
+        shortcut = dict(self.env, PATH=f"{BIN.parent}:{self.env['PATH']}",
+                        XDG_CONFIG_HOME=str(self.root / "config"),
+                        HYPRLAND_INSTANCE_SIGNATURE="instance_1", WAYLAND_DISPLAY="wayland-7")
+        pcm = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i",
+                                      Path(FIXTURES) / "en.wav", "-f", "s16le", "-"])
+        (self.root / "pcm").write_bytes(pcm)
+        # Alt + Space toggles. Right Alt starts on press and stops on release.
+        for begin, end in (("toggle", "toggle"), ("start", "stop")):
+            with self.subTest(shortcut=begin):
+                for name in ("sent", "deliveries", "clipboard"):
+                    (self.root / name).unlink(missing_ok=True)
+                subprocess.run([adapter, begin], check=True, env=shortcut)
+                self.wait((self.root / "sent").exists)
+                self.assertTrue(self.status()["auto_paste"])
+                subprocess.run([adapter, end], check=True, env=shortcut)
+                result = self.wait(lambda: s if (s := self.status())["state"] in ("idle", "completed")
+                                   else None, timeout=30)
+                self.assertEqual(result["state"], "idle", result["error"])
+                self.assertEqual((self.root / "deliveries").read_text(), "pasted\n")
+                self.assertIn("satellite", (self.root / "clipboard").read_text().lower())
+        # Without any desktop the text stays for review and the overlay says why.
+        for name in ("sent", "deliveries", "clipboard"):
+            (self.root / name).unlink(missing_ok=True)
+        self.cli("start", "--auto-paste")
+        self.wait((self.root / "sent").exists)
+        self.cli("stop")
+        result = self.until("completed")
+        self.assertTrue(result["auto_paste"])
+        self.assertFalse(result["can_paste"])
+        self.assertIn("Original window unavailable", result["error"])
+        self.assertFalse((self.root / "deliveries").exists())
+        self.cli("dismiss")
+
+    @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
     def test_languages_and_silence(self):
         for code in ("es", "en", "it", "pt"):
             with self.subTest(language=code):

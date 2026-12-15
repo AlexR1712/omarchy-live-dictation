@@ -76,6 +76,7 @@ pub struct Service {
     auto: bool,
     last: String,
     target: Option<delivery::Window>,
+    desktop: delivery::Desktop,
     job: Option<Recording>,
     document: Document,
     snapshot: Snapshot,
@@ -108,6 +109,7 @@ impl Service {
             auto: true,
             last,
             target: None,
+            desktop: Default::default(),
             job: None,
             changes: broadcast::channel(64).0,
             levels: watch::channel(snapshot.clone()).0,
@@ -138,6 +140,7 @@ impl Service {
     fn reset(&mut self, state: State) {
         self.job = None;
         self.target = None;
+        self.desktop = Default::default();
         self.document = Document::default();
         self.deadline = None;
         self.snapshot = Snapshot {
@@ -171,7 +174,7 @@ impl Service {
         self.publish("state");
     }
 
-    async fn begin(&mut self, language: Language, auto_paste: bool) {
+    async fn begin(&mut self, language: Language, auto_paste: bool, desktop: delivery::Desktop) {
         self.reset(State::Starting);
         self.snapshot.session = (self.snapshot.session + 1).max(millis());
         self.auto = language == Language::Auto;
@@ -180,7 +183,8 @@ impl Service {
         self.snapshot.language = language.code().into();
         self.snapshot.confirmed = !self.auto;
         self.publish("state");
-        self.target = delivery::focused().await;
+        self.desktop = desktop;
+        self.target = delivery::focused(&self.desktop).await;
         let initial = self.last.clone();
         let (stop, rx) = oneshot::channel();
         let (tx, updates) = mpsc::channel(16);
@@ -207,17 +211,23 @@ impl Service {
     }
 
     fn paste_or_review(&mut self) {
-        let Some(window) = self.target.clone().filter(|_| self.snapshot.auto_paste) else {
+        if !self.snapshot.auto_paste {
+            return self.review();
+        }
+        let Some(window) = self.target.clone() else {
+            // Keep the text for review, but say why it was not pasted.
+            self.snapshot.error = "Original window unavailable. Use Copy.".into();
             return self.review();
         };
         // Keep delivery inside the cancellable job. A new socket connection
         // must never restart delivery or discard a clipboard error.
         let (tx, updates) = mpsc::channel(1);
         let text = self.document.text().to_owned();
+        let desktop = self.desktop.clone();
         let handle = tokio::spawn(async move {
             let result = timeout(
                 Duration::from_secs(3),
-                delivery::deliver(&text, true, Some(&window)),
+                delivery::deliver(&text, true, Some(&window), &desktop),
             )
             .await
             .unwrap_or_else(|_| Err(anyhow::anyhow!("Clipboard timed out")));
@@ -238,6 +248,7 @@ impl Service {
             request.session.is_none_or(|s| s == self.snapshot.session),
             "Stale session"
         );
+        let desktop = request.desktop.valid();
         match request.action {
             Watch | Status => {}
             Toggle | Start if self.job.is_none() => {
@@ -245,8 +256,8 @@ impl Service {
                 // recordings can still stop and the updater can query status.
                 let guard = fs::File::create(ipc::directory()?.join("update.lock"))?;
                 guard.try_lock_shared().context("Update in progress")?;
-                self.begin(request.language.unwrap_or(self.default), request.auto_paste)
-                    .await
+                let language = request.language.unwrap_or(self.default);
+                self.begin(language, request.auto_paste, desktop).await
             }
             Start => bail!("Dictation is busy"),
             Stop | Toggle => {
@@ -283,6 +294,7 @@ impl Service {
                         self.document.text(),
                         request.action == Paste,
                         self.target.as_ref(),
+                        &desktop.or(&self.desktop),
                     ),
                 )
                 .await
@@ -396,6 +408,25 @@ mod tests {
         );
         service.reset(State::Idle);
         assert!(service.response(Action::Status).text.is_empty());
+    }
+
+    #[test]
+    fn automatic_delivery_without_a_window_explains_review() {
+        let mut service = Service::new(Language::Auto);
+        service.snapshot.auto_paste = true;
+        let update = Update {
+            frozen: "".into(),
+            text: "hola".into(),
+            language: "es".into(),
+            confirmed: true,
+        };
+        service.snapshot.update(update, &mut service.document);
+        service.paste_or_review();
+        let result = service.response(Action::Status);
+        assert!(result.state == State::Completed && result.is_final && result.auto_paste);
+        assert!(!result.can_paste && service.job.is_none());
+        assert_eq!(result.error, "Original window unavailable. Use Copy.");
+        assert_eq!(result.text, "hola");
     }
 
     #[tokio::test]

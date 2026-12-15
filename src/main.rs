@@ -128,6 +128,8 @@ struct Request {
     action: Action,
     session: Option<u64>,
     language: Option<Language>,
+    #[serde(default)]
+    desktop: delivery::Desktop,
 }
 
 fn home(key: &str, fallback: &str) -> Result<PathBuf> {
@@ -201,6 +203,7 @@ async fn main() -> Result<()> {
         action,
         session,
         language,
+        desktop: delivery::Desktop::from_env(),
     })
     .await
 }
