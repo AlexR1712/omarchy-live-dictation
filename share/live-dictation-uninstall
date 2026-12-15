@@ -88,7 +88,7 @@ systemctl --user daemon-reload
 
 if [[ $purge == true ]]; then
     # Never follow LIVE_DICTATION_MODELS into a custom or shared directory.
-    rm -f -- "$models"/{asr,vad,lid}.bin "$state/language" "$config/live-dictation/"{review,auto-update}
+    rm -f -- "$models"/{asr,vad,lid}.bin "$state/language" "$config/live-dictation/"{review,auto-update,private,microphone-allowed,review-apps}
     rmdir -- "$models" "$data/live-dictation" "$config/live-dictation" 2>/dev/null || true
     result='Default models and preferences deleted.'
 else

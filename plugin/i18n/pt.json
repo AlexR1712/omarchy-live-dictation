@@ -1,4 +1,7 @@
 {
+  "consent": "Microfone",
+  "consent.hint": "Permitir que o Ditado em direto use o microfone agora e em futuros ditados?",
+  "confirm": "Permitir e gravar",
   "starting": "A iniciar",
   "listening": "A ouvir",
   "finalizing": "A terminar",

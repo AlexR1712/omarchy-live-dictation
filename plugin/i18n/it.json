@@ -1,4 +1,7 @@
 {
+  "consent": "Microfono",
+  "consent.hint": "Consentire a Live Dictation di usare il microfono ora e nelle prossime dettature?",
+  "confirm": "Consenti e registra",
   "starting": "Avvio",
   "listening": "In ascolto",
   "finalizing": "Elaborazione",

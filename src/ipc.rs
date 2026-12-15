@@ -47,6 +47,7 @@ async fn connection(mut socket: UnixStream, tx: mpsc::Sender<Query>) -> Result<(
     ensure!(line.ends_with('\n'), "Invalid request");
     let req: Request = serde_json::from_str(&line)?;
     let watch = req.action == Action::Watch;
+    let include_text = req.include_text && matches!(req.action, Action::Watch | Action::Status);
     let (reply, response) = oneshot::channel();
     tx.send((req, reply))
         .await
@@ -69,7 +70,7 @@ async fn connection(mut socket: UnixStream, tx: mpsc::Sender<Query>) -> Result<(
     }
     let mut seq = snapshot.seq;
     loop {
-        let next = tokio::select! {
+        let mut next = tokio::select! {
             biased;
             _=socket.read_u8()=>break,
             change=changes.recv()=>change?,
@@ -79,6 +80,9 @@ async fn connection(mut socket: UnixStream, tx: mpsc::Sender<Query>) -> Result<(
             }
         };
         if next.seq > seq {
+            if !include_text {
+                next.text.clear();
+            }
             send(&mut socket, &next).await?;
             seq = next.seq;
         }
@@ -110,8 +114,11 @@ pub async fn serve(default: Language) -> Result<()> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut service = Service::new(default);
     audio::warm_up(default);
+    let mut check = tokio::time::interval(Duration::from_millis(500));
+    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
+            _=check.tick(), if service.monitoring()=> service.check_privacy().await,
             _=term.recv()=>break,
             _=interrupt.recv()=>break,
             accepted=listener.accept()=>{
@@ -125,8 +132,9 @@ pub async fn serve(default: Language) -> Result<()> {
             }
             Some((req,reply))=rx.recv()=>{
                 let action=req.action;
+                let include_text=req.include_text && matches!(action, Action::Watch | Action::Status);
                 let result=service.command(req).await.map(|()|Response{
-                    snapshot:service.response(action),
+                    snapshot:service.response(action,include_text),
                     changes:service.changes.subscribe(),
                     levels:service.levels.subscribe(),
                 });

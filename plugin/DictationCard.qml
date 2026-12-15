@@ -30,7 +30,7 @@ Rectangle {
   readonly property bool warning: done && !!problem
   readonly property bool hasWords: !active || !!transcript
   readonly property bool empty: done && !transcript
-  readonly property bool hasActions: phase === "error" || (done && !!transcript)
+  readonly property bool hasActions: phase === "consent" || phase === "error" || (done && !!transcript)
   readonly property color accent: failed || warning ? Commons.Color.urgent : Commons.Color.accent
   readonly property color ink: Commons.Color.popups.text
   readonly property color surface: Util.alpha(Commons.Color.popups.background, frosted ? 0.94 : 1)
@@ -276,7 +276,7 @@ Rectangle {
     objectName: "primaryAction"
     visible: root.listening || root.hasActions
     enabled: root.shown && !root.busy
-    readonly property string action: root.listening ? "stop" : !root.done ? "start" : root.frame?.canPaste ? "paste" : "copy"
+    readonly property string action: root.phase === "consent" ? "confirm" : root.listening ? "stop" : !root.done ? "start" : root.frame?.canPaste ? "paste" : "copy"
     anchors.right: parent.right
     anchors.rightMargin: root.active ? root.edge : root.inset
     anchors.bottom: parent.bottom

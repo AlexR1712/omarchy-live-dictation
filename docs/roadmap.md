@@ -15,4 +15,4 @@ Evaluate same-speaker switches between Spanish and English at different pause le
 
 ## Desktop integration
 
-Test monitor hotplug, mixed scaling, lock and suspend. Investigate a reliable lock signal before introducing automatic cancellation. Until then, stop dictation before locking.
+Test monitor hotplug, mixed scaling, lock and suspend. Verify automatic cancellation across physical suspend, resume and multiple monitors on a second machine.

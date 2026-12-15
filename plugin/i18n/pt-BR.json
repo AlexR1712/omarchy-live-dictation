@@ -1,4 +1,7 @@
 {
+  "consent": "Microfone",
+  "consent.hint": "Permitir que o Ditado ao vivo use o microfone agora e em ditados futuros?",
+  "confirm": "Permitir e gravar",
   "starting": "Iniciando",
   "listening": "Ouvindo",
   "finalizing": "Finalizando",

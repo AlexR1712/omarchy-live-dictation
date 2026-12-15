@@ -37,7 +37,7 @@ LANGUAGE_CODE=pt-BR BASE_SIZE=24 REDUCED=1 CARD_WIDTH=296 CARD_HEIGHT=400 \
   plugin/tests/preview --gallery "$shots/large"
 ```
 
-[Gallery.qml](../plugin/tests/Gallery.qml) runs 26 scenarios through the same snapshot parser as the service, with a separate local frame for watcher disconnect. It records positions in logical pixels and checks action placement, overlap, available height and scroll direction. Use `plugin/tests/preview --check-layout` to discard the captures after testing. The [Wayland check](../plugin/tests/wayland) briefly shows a mock overlay on the actual desktop and checks focus and reconnection.
+[Gallery.qml](../plugin/tests/Gallery.qml) runs 27 scenarios through the same snapshot parser as the service, with a separate local frame for watcher disconnect. It records positions in logical pixels and checks action placement, overlap, available height and scroll direction. Use `plugin/tests/preview --check-layout` to discard the captures after testing. The [Wayland check](../plugin/tests/wayland) briefly shows a mock overlay on the actual desktop and checks focus and reconnection.
 
 These checks complement physical microphone, hotplug, mixed-DPI and frame pacing tests. See [validation](validation.md).
 

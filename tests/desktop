@@ -25,7 +25,7 @@ launcher=$XDG_DATA_HOME/applications/live-dictation-uninstall.desktop
 uninstaller=$HOME/.local/bin/live-dictation-uninstall
 mkdir -p "$LIVE_DICTATION_MODELS" "$models" "$config" "$state"
 cp --reflink=auto "$source_models"/{asr,vad,lid}.bin "$LIVE_DICTATION_MODELS/"
-touch "$models"/{asr,vad,lid}.bin "$models/notes" "$state/language" "$config/review" "$config/notes"
+touch "$models"/{asr,vad,lid}.bin "$models/notes" "$state/language" "$config/review" "$config/private" "$config/microphone-allowed" "$config/review-apps" "$config/notes"
 target/release/live-dictation serve &
 server=$!
 for cmd in omarchy-restart-hyprctl omarchy-shell; do ln -s /usr/bin/true "$work/$cmd"; done
@@ -113,7 +113,8 @@ mv "$work/saved" "$models"
 (cd "$HOME" && ANSWER=purge live-dictation-uninstall)
 [[ $(omarchy-default-dictation) == replacement ]]
 [[ ! -e $uninstaller && ! -e $launcher && ! -e $state/language && ! -e $config/review ]]
-[[ ! -e $config/auto-update && -f $models/notes && -f $config/notes ]]
+[[ ! -e $config/microphone-allowed && ! -e $config/review-apps ]]
+[[ ! -e $config/private && ! -e $config/auto-update && -f $models/notes && -f $config/notes ]]
 for file in asr.bin vad.bin lid.bin; do
     [[ ! -e $models/$file && -f $LIVE_DICTATION_MODELS/$file ]]
 done

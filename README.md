@@ -28,7 +28,7 @@ The demo uses scripted text and synthetic speech to show both shortcuts and auto
 
 **Manual setup required.** Use the steps below from a separate checkout. The marketplace manifest loads the overlay only. Running `omarchy plugin add` would reserve the plugin directory without installing the speech service or models, and the installer refuses to overwrite an existing plugin.
 
-Use a standard Omarchy session with Git, current stable Rust and Cargo, a linker, Bash, curl, gzip, jq, Python 3, OpenSSH, flock, notify-send, PipeWire, wl-clipboard and the Omarchy shell. The uninstaller uses Gum and Omarchy’s floating terminal. Make sure `~/.local/bin` is on the desktop session’s PATH. FFmpeg is optional for file transcription and tests.
+Use a standard Omarchy session with Git, current stable Rust and Cargo, a linker, Bash, curl, gzip, jq, Python 3, OpenSSH, flock, notify-send, PipeWire, wl-clipboard with `wl-copy --sensitive`, systemd with `busctl` and the Omarchy shell with `omarchy-shell lock isLocked`. The uninstaller uses Gum and Omarchy’s floating terminal. Make sure `~/.local/bin` is on the desktop session’s PATH. FFmpeg is optional for file transcription and tests.
 
 ```sh
 git clone https://github.com/AlexR1712/omarchy-live-dictation.git
@@ -50,6 +50,8 @@ omarchy-shell alexr1712.live-dictation preview
 The demo appears for four seconds. It returns `busy` if the overlay is already in use or reconnecting.
 
 ## Dictate
+
+**First use after installing or upgrading to 1.1.** Choose **Allow and record** on the overlay once. This starts the requested recording and saves your choice for future sessions, including after a reboot. Closing the prompt, releasing Right Alt before approval or waiting 20 seconds cancels the request without opening the microphone. The launcher or Alt + Space is easiest for the first use. Run `live-dictation revoke` to stop active capture and ask again next time. File transcription never needs microphone permission.
 
 Focus an editor. Press **Super + Space**, launch **Live Dictation** and speak when the meter appears. Select the square to finish or the × to discard. The launcher gives you a chance to review the result before you choose Copy or Paste.
 
@@ -75,12 +77,26 @@ mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/live-dictation"
 touch "${XDG_CONFIG_HOME:-$HOME/.config}/live-dictation/review"
 ```
 
+### Private mode and sensitive apps
+
+The service reads preferences at the start of each dictation. To always review before delivery and ask Wayland to serve the clipboard only once, enable private mode with
+
+```sh
+dir="${XDG_CONFIG_HOME:-$HOME/.config}/live-dictation"
+mkdir -p "$dir"
+touch "$dir/private"
+```
+
+Remove the `private` file to turn it off. This setting leaves the one-time microphone permission intact. A clipboard manager can consume the first request, and some apps, especially XWayland clients, need multiple requests. Use ordinary review mode if one-shot paste is incompatible with your app.
+
+To require manual review only in specific applications, put one Hyprland window class per line in `$dir/review-apps`. For example, use `foot` to review before pasting into that terminal. Matching ignores ASCII case, blank lines and lines starting with `#`. Unknown classes require review when the list contains entries. Check the focused class with `hyprctl activewindow -j | jq -r .class`. No window titles are stored.
+
 ## Privacy and limits
 
 - `Auto · EN` means English was detected for the current phrase. Short words, switches without pauses and continuous speech across a decoder boundary can still produce recognition or punctuation errors.
-- Stop or cancel **before locking your screen**. Locking the session or disconnecting the overlay does not stop capture. Silence counts as audio and keeps the session open.
+- Locking Omarchy or preparing for sleep cancels an active recording, including finalization and automatic delivery. The service checks every half second and cancels if the desktop stops answering. It also clears completed private-mode results on lock. Stop before locking to keep your words. These checks cannot guarantee an instantaneous stop or retract text already copied.
 - Text accumulates in memory until delivery, dismissal, cancellation or replacement by a new session. Review results expire after five minutes. If an input error interrupts speech, the app offers the latest available text for review. Unsaved text cannot survive a service restart.
-- Copy and Paste replace the Wayland clipboard. Clipboard history tools may retain text. The service remembers the last confidently detected language on disk. Read the [privacy notes](SECURITY.md) before sharing diagnostics.
+- Copy and Paste replace the Wayland clipboard. Live Dictation marks clipboard content sensitive, but history tools may still retain it. The service remembers the last confidently detected language on disk. Read the [privacy notes](SECURITY.md) before sharing diagnostics.
 
 ## Commands
 
@@ -90,8 +106,8 @@ touch "${XDG_CONFIG_HOME:-$HOME/.config}/live-dictation/review"
 | `live-dictation toggle` | Start or stop with review. Add `--auto-paste` at start for guarded delivery. |
 | `live-dictation stop` / `cancel` | Finish recognition or discard the session. |
 | `live-dictation copy` / `paste` / `dismiss` | Copy, paste or close a completed result. |
-| `live-dictation status` | Print the current JSON snapshot, including the full text. |
-| `live-dictation watch` | Stream JSON snapshots with a bounded text preview. |
+| `live-dictation status` | Print session metadata. Add `--include-text` for the full transcript. |
+| `live-dictation watch` | Stream session metadata. Add `--include-text` for a bounded text preview. |
 | `live-dictation transcribe audio.wav --json` | Transcribe a local file using FFmpeg. Omit `--json` for just the final text. |
 | `live-dictation license` | Print the GPL and third-party notices offline. |
 
@@ -117,7 +133,7 @@ Press **Super + Space** and select **Uninstall Live Dictation**, or run `live-di
 | From the checkout | Effect |
 | --- | --- |
 | `scripts/desktop remove` | Remove the app, launchers, service and plugin. Keep downloaded models and preferences. |
-| `scripts/desktop remove --purge` | Also delete the three default model files, saved language, review preference and automatic installation preference. |
+| `scripts/desktop remove --purge` | Also delete the three default model files, saved language, microphone permission, review settings, private mode and automatic installation preference. |
 
 These two commands run without a prompt. If Live Dictation is still selected, removal restores the previous backend or clears the selection if there was none. A different backend selected later stays in place. Omarchy keeps a plugin backup. Custom model directories, unrelated files and the source checkout are left alone.
 
@@ -127,6 +143,7 @@ These two commands run without a prompt. If Live Dictation is still selected, re
 | --- | --- |
 | Shortcut does nothing | `omarchy default dictation` should print `live-dictation`. Run `scripts/desktop select` to enable it. |
 | Missing or outdated overlay | Check `omarchy plugin list` and try the demo above. If necessary, run `omarchy restart shell` while idle. |
+| Recording will not start | Check that the desktop is unlocked, `omarchy-shell lock isLocked` prints `false`, and the overlay is enabled for the initial permission prompt. |
 | No sound | Inspect the default source with `wpctl status` and `wpctl get-volume @DEFAULT_AUDIO_SOURCE@`. |
 | Missing model or service | Run `scripts/models --check` and `systemctl --user is-active live-dictation.service`. Rerun setup if needed. |
 | Paste unavailable | Return to the original window or choose Copy. The target must still be focused. |

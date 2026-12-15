@@ -33,15 +33,27 @@ class Service(unittest.TestCase):
         self.root = Path(work.name)
         self.sock = self.root / "live-dictation/control.sock"
         self.env = dict(os.environ, XDG_RUNTIME_DIR=work.name, XDG_STATE_HOME=work.name,
+                        XDG_CONFIG_HOME=str(self.root / "config"),
                         PATH=f"{work.name}:{os.environ['PATH']}")
         self.env.pop("WAYLAND_DISPLAY", None)
+        self.config = self.root / "config/live-dictation"
+        self.config.mkdir(parents=True)
+        self.permission = self.config / "microphone-allowed"
+        self.permission.touch()
         self.stub("hyprctl", """if [ "$1" = activewindow ]; then
             cat focus
         elif [ "$1 $2" = 'dispatch o.universal_paste' ]; then
             echo pasted >> deliveries
             echo ok
         else exit 1; fi""")
-        self.stub("wl-copy", "test $# = 0; cat > clipboard; test ! -f fail")
+        self.stub("omarchy-shell", """test "$*" = 'lock isLocked'
+        if [ -f broken ]; then exit 1; fi
+        if [ -f locked ]; then echo true; else echo false; fi""")
+        self.stub("busctl", """if [ -f sleep ]; then echo b true; else echo b false; fi""")
+        self.stub("wl-copy", """test "$1" = --sensitive
+        echo "$*" > flags
+        cat > clipboard
+        test ! -f fail""")
         self.stub("pw-record", """echo $$ > pid
         if [ -e bad ]; then exit 1; fi
         if [ -e pcm ]; then cat pcm; fi
@@ -61,10 +73,12 @@ class Service(unittest.TestCase):
     def launch(self):
         self.proc = subprocess.Popen([BIN, "serve"], cwd=self.root, env=self.env,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self.addCleanup(self.shutdown)
+        self.addCleanup(self.shutdown, self.proc)
         self.wait(self.sock.exists)
 
-    def shutdown(self):
+    def shutdown(self, proc=None):
+        if proc and proc != self.proc:
+            return
         self.proc.terminate()
         out, err = self.proc.communicate(timeout=10)
         self.assertEqual((self.proc.returncode, out, err), (0, b"", b""))
@@ -77,7 +91,7 @@ class Service(unittest.TestCase):
         return result.stdout if ok else result.stderr
 
     def status(self):
-        return json.loads(self.cli("status"))
+        return json.loads(self.cli("status", "--include-text"))
 
     def wait(self, check, timeout=10):
         deadline = time.monotonic() + timeout
@@ -163,6 +177,118 @@ class Service(unittest.TestCase):
         self.until("idle")
         self.assertEqual((self.root / "deliveries").read_text(), "pasted\n")
         self.assert_long_transcript((self.root / "clipboard").read_text())
+
+    @unittest.skipUnless(FIXTURES, "run in the fixture stage with installed models")
+    def test_lock_and_sleep_cancel(self):
+        self.launch()
+        for flag in ("locked", "sleep", "broken"):
+            with self.subTest(flag=flag):
+                marker = self.root / flag
+                pidfile = self.root / "pid"
+                pidfile.unlink(missing_ok=True)
+                marker.touch()
+                self.cli("start", ok=False)
+                self.assertFalse(pidfile.exists())
+                marker.unlink()
+                self.cli("start", "--auto-paste")
+                self.until("listening")
+                pid = int(pidfile.read_text())
+                marker.touch()
+                self.assertEqual(self.until("idle")["text"], "")
+                self.wait(lambda: not Path(f"/proc/{pid}").exists())
+                marker.unlink()
+                self.assertFalse((self.root / "clipboard").exists())
+                self.assertFalse((self.root / "deliveries").exists())
+
+    def private_mode(self):
+        self.permission.unlink()
+        (self.config / "private").touch()
+
+    @unittest.skipUnless(FIXTURES, "run in the fixture stage with installed models")
+    def test_one_time_permission(self):
+        self.permission.unlink()
+        self.launch()
+        self.cli("toggle", "--auto-paste")
+        pending = self.until("consent")
+        self.assertTrue(pending["auto_paste"])
+        self.assertFalse((self.root / "pid").exists())
+        self.cli("confirm", "--session", pending["session"])
+        self.until("listening")
+        self.assertEqual(stat.S_IMODE(self.permission.stat().st_mode), 0o600)
+        self.cli("cancel")
+        self.shutdown()
+        self.launch()
+        self.cli("start")
+        self.until("listening")
+        self.cli("revoke")
+        self.until("idle")
+        self.assertFalse(self.permission.exists())
+        self.cli("start")
+        self.until("consent")
+        self.cli("cancel")
+        self.assertFalse(self.permission.exists())
+
+    @unittest.skipUnless(FIXTURES, "run in the fixture stage with installed models")
+    def test_sensitive_app_review(self):
+        (self.config / "review-apps").write_text("# Only these apps\nEditor\n")
+        self.launch()
+        for name, expected in [("editor", False), ("", False), ("Other", True)]:
+            (self.root / "focus").write_text(json.dumps({"address": "0x123", "pid": 1, "class": name}))
+            self.cli("start", "--auto-paste")
+            self.assertEqual(self.until("listening")["auto_paste"], expected)
+            self.cli("cancel")
+
+    def test_consent_lifecycle(self):
+        self.private_mode()
+        self.launch()
+        for action in ("stop", "toggle", "dismiss", "cancel"):
+            self.cli("start", "--auto-paste")
+            pending = self.until("consent")
+            self.assertFalse(pending["auto_paste"])
+            self.cli("confirm", ok=False)
+            self.cli("confirm", "--session", pending["session"] - 1, ok=False)
+            self.cli(action)
+            self.until("idle")
+            self.cli("confirm", "--session", pending["session"], ok=False)
+        self.cli("toggle")
+        self.until("consent")
+        (self.root / "locked").touch()
+        self.until("idle")
+        self.assertFalse((self.root / "pid").exists())
+
+    @unittest.skipUnless(FIXTURES, "set SAMPLES to the scripts/samples output")
+    def test_private_delivery_and_redaction(self):
+        self.private_mode()
+        self.launch()
+        pcm = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i",
+                                      Path(FIXTURES) / "en.wav", "-f", "s16le", "-"])
+        (self.root / "pcm").write_bytes(pcm)
+        self.cli("toggle", "--auto-paste")
+        session = self.until("consent")["session"]
+        self.assertFalse((self.root / "pid").exists())
+        self.cli("confirm", "--session", session)
+        self.wait((self.root / "sent").exists)
+        self.until("listening")
+        with socket.socket(socket.AF_UNIX) as watch:
+            watch.settimeout(12)
+            watch.connect(str(self.sock))
+            watch.sendall(b'{"action":"watch"}\n')
+            with watch.makefile() as stream:
+                self.assertEqual(json.loads(stream.readline())["text"], "")
+                self.cli("stop")
+                for line in stream:
+                    frame = json.loads(line)
+                    self.assertEqual(frame["text"], "")
+                    if frame["state"] == "completed":
+                        break
+        result = self.until("completed")
+        self.assertTrue(result["text"])
+        self.assertEqual(json.loads(self.cli("status"))["text"], "")
+        self.assertFalse((self.root / "clipboard").exists())
+        self.assertFalse((self.root / "deliveries").exists())
+        self.cli("paste", "--session", session)
+        self.assertEqual((self.root / "flags").read_text().strip(), "--sensitive --paste-once")
+        self.assertEqual((self.root / "deliveries").read_text(), "pasted\n")
 
     def test_update_lock_excludes_new_capture(self):
         self.launch()
@@ -271,7 +397,6 @@ class Service(unittest.TestCase):
                 (self.root / "clipboard").unlink(missing_ok=True)
                 if case == "review":
                     flag = self.root / "config/live-dictation/review"
-                    flag.parent.mkdir(parents=True)
                     flag.touch()
                 self.assertEqual(self.status()["language"], "auto")
                 action = "start" if case == "hold" else "toggle"
@@ -389,7 +514,7 @@ class Service(unittest.TestCase):
             with socket.socket(socket.AF_UNIX) as watch:
                 watch.settimeout(10)
                 watch.connect(str(self.sock))
-                watch.sendall(b'{"action":"watch"}\n')
+                watch.sendall(b'{"action":"watch","include_text":true}\n')
                 with watch.makefile() as stream:
                     current = json.loads(stream.readline())
                     self.assertEqual(current["state"], "listening")

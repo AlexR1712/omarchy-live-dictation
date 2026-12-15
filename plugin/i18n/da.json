@@ -1,4 +1,7 @@
 {
+  "consent": "Mikrofon",
+  "consent.hint": "Må Live Dictation bruge mikrofonen nu og ved fremtidige dikteringer?",
+  "confirm": "Tillad og optag",
   "starting": "Starter",
   "listening": "Lytter",
   "finalizing": "Afslutter",

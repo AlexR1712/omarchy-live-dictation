@@ -1,4 +1,7 @@
 {
+  "consent": "Microphone access",
+  "consent.hint": "Allow Live Dictation to use the microphone now and for future dictations?",
+  "confirm": "Allow and record",
   "starting": "Starting",
   "listening": "Listening",
   "finalizing": "Finishing",

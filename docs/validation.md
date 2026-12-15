@@ -84,7 +84,7 @@ For the active measurement, a fresh service ran [the isolated PipeWire fixture](
 
 ## Visual regression checks
 
-The offscreen gallery covers 26 states and edge cases including silence, manual language, mixed-direction text, a missing paste destination, recovered text, failed delivery and service disconnect. At standard spacing the Stop button previously moved 64 logical pixels to the right on the first word. It now stays at the same coordinates. The Cancel target also stayed fixed across startup, capture and finalization. Checked the 320-pixel Spanish and Arabic layouts and a 296 × 400 layout with a 24-pixel base font and reduced motion. The installed preview stayed on the focused monitor without stealing focus. See [reproduction commands](visual-design.md#reproduce-the-visual-checks).
+The offscreen gallery covers 27 states including the one-time permission prompt and edge cases such as silence, manual language, mixed-direction text, a missing paste destination, recovered text, failed delivery and service disconnect. At standard spacing the Stop button previously moved 64 logical pixels to the right on the first word. It now stays at the same coordinates. The Cancel target also stayed fixed across startup, capture and finalization. Checked the 320-pixel Spanish and Arabic layouts and a 296 × 400 layout with a 24-pixel base font and reduced motion. The installed preview stayed on the focused monitor without stealing focus. See [reproduction commands](visual-design.md#reproduce-the-visual-checks).
 
 ## Long sessions
 
@@ -120,4 +120,4 @@ All four languages were correctly confirmed. Spanish preserved the name Aristarc
 
 ## Remaining desktop checks
 
-Use a disposable editor and a non-sensitive utterance. Confirm physical microphone onset, quiet speech, different accents, room noise and long pauses. Verify Alt + Space, Right Alt and AltGr after selecting the backend. Confirm Paste in a GUI editor and terminal, change the active window before Paste, and verify that Cancel leaves the destination and clipboard untouched. Check frame pacing under load, monitor hotplug and mixed DPI. Check hour-long sessions and suspend behavior. Never rely on screen locking to cancel a session.
+Use a disposable editor and a non-sensitive utterance. Confirm physical microphone onset, quiet speech, different accents, room noise and long pauses. Verify Alt + Space, Right Alt and AltGr after selecting the backend. Confirm Paste in a GUI editor and terminal, change the active window before Paste, and verify that Cancel leaves the destination and clipboard untouched. Check frame pacing under load, monitor hotplug and mixed DPI. Check hour-long sessions and suspend behavior. Check cancellation on physical lock and suspend with disposable speech. Stop manually before locking if you need to preserve the text.

@@ -50,7 +50,12 @@ cat pcm
 touch sent
 exec sleep 20
 SH
-chmod +x hyprctl pw-record
+export XDG_CONFIG_HOME="$work/xdg"
+mkdir -p "$XDG_CONFIG_HOME/live-dictation"
+touch "$XDG_CONFIG_HOME/live-dictation/microphone-allowed"
+printf '#!/bin/sh\necho false\n' > omarchy-shell
+printf '#!/bin/sh\necho b false\n' > busctl
+chmod +x hyprctl pw-record omarchy-shell busctl
 foot --config=/dev/null sh -c 'stty raw -echo; cat > "$HOME/received"' >foot.log 2>&1 &
 terminal=$!
 env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK "$bin" serve &
@@ -67,7 +72,7 @@ for i in {1..200}; do
     "$bin" status | jq -e '.final' >/dev/null && break
     sleep .05
 done
-"$bin" status | jq -ej '.text | select(contains("satellite"))' > expected
+"$bin" status --include-text | jq -ej '.text | select(contains("satellite"))' > expected
 "$bin" paste
 sleep .3
 wl-paste -n | cmp expected -
@@ -77,7 +82,6 @@ echo "Clipboard and terminal text both match the completed transcript."
 # The same utterance through both shortcut paths should land without a click:
 # Alt + Space toggles, Right Alt starts on press and stops on release.
 # Read only the new bytes written to the same terminal.
-mkdir xdg
 adapter=(env PATH="${bin%/*}:$PATH" XDG_CONFIG_HOME="$work/xdg" "$root/share/omarchy-dictation-live-dictation")
 for keys in "toggle toggle" "start stop"; do
     read -r begin end <<<"$keys"

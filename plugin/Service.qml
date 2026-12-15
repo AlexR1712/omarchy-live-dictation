@@ -59,7 +59,7 @@ Item {
   // connection can be to a fresh daemon, so reset ordering for its snapshot.
   Process {
     id: watch
-    command: ["live-dictation", "watch"]
+    command: ["live-dictation", "watch", "--include-text"]
     running: true
     stdout: SplitParser { onRead: line => root.receive(line) }
     onExited: {
